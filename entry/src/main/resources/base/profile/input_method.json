@@ -1,0 +1,11 @@
+{
+  "subtypes": [
+    {
+      "icon": "$media:app_icon",
+      "id": "flypy_xh",
+      "label": "$string:subtype_xh",
+      "locale": "zh-CN",
+      "mode": "lower"
+    }
+  ]
+}

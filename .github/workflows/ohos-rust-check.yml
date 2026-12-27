@@ -24,6 +24,12 @@ jobs:
           ref: main
           path: WindInput
 
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Setup Rust with OHOS targets
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -55,15 +61,17 @@ jobs:
         working-directory: WindInput-HarmonyOS
         run: cargo test -p wind-harmony
 
-      - name: cargo build cdylib (aarch64-unknown-linux-ohos)
+      - name: cargo build staticlib (both OHOS targets)
         working-directory: WindInput-HarmonyOS
-        run: cargo build --target aarch64-unknown-linux-ohos -p wind-harmony
+        run: |
+          cargo build --target aarch64-unknown-linux-ohos -p wind-harmony
+          cargo build --target x86_64-unknown-linux-ohos -p wind-harmony
+          mkdir -p entry/src/main/cpp/prebuilt/arm64-v8a entry/src/main/cpp/prebuilt/x86_64
+          cp target/aarch64-unknown-linux-ohos/debug/libwind_harmony.a entry/src/main/cpp/prebuilt/arm64-v8a/
+          cp target/x86_64-unknown-linux-ohos/debug/libwind_harmony.a entry/src/main/cpp/prebuilt/x86_64/
+          ls -lh entry/src/main/cpp/prebuilt/*/libwind_harmony.a
 
-      - name: cargo build cdylib (x86_64-unknown-linux-ohos)
-        working-directory: WindInput-HarmonyOS
-        run: cargo build --target x86_64-unknown-linux-ohos -p wind-harmony
-
-      - name: Verify exported C ABI symbols
+      - name: Verify exported C ABI symbols (cdylib)
         working-directory: WindInput-HarmonyOS
         run: |
           NM="$OHOS_NDK_HOME/native/llvm/bin/llvm-nm"
@@ -73,3 +81,11 @@ jobs:
             "$NM" -D "$so" | grep ' T wind_harmony_create'
             "$NM" -D "$so" | grep ' T wind_harmony_press'
           done
+
+      - name: Build unsigned HAP (ArkTS + Node-API link check)
+        working-directory: WindInput-HarmonyOS
+        run: hvigorw --mode module -p product=default -p buildMode=debug assembleHap --no-daemon --accept-license
+
+      - name: Show HAP artifact
+        working-directory: WindInput-HarmonyOS
+        run: find entry/build -name '*.hap' -exec ls -lh {} \;

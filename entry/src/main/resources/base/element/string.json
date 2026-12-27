@@ -1,0 +1,10 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "小鹤清风输入法主模块" },
+    { "name": "EntryAbility_desc", "value": "小鹤清风" },
+    { "name": "EntryAbility_label", "value": "小鹤清风" },
+    { "name": "WindInputMethodAbility_desc", "value": "小鹤清风输入法" },
+    { "name": "WindInputMethodAbility_label", "value": "小鹤音形" },
+    { "name": "subtype_xh", "value": "小鹤音形" }
+  ]
+}
