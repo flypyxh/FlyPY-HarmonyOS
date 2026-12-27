@@ -2,7 +2,7 @@
   "modelVersion": "6.1.1",
   "name": "windinput-harmony",
   "version": "0.1.0",
-  "description": "小鹤清风鸿蒙原生输入法",
+  "description": "小鹤音形鸿蒙原生输入法",
   "dependencies": {},
   "devDependencies": {}
 }
