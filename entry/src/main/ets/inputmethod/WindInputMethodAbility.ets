@@ -1,23 +1,84 @@
 import Want from '@ohos.app.ability.Want';
 import { InputMethodExtensionAbility, inputMethodEngine } from '@kit.IMEKit';
-import nativeBridge from 'libwind_harmony_napi.so';
+import { Action, KeyEvent } from '@kit.InputKit';
+import { WindCoreBridge } from './WindCoreBridge';
 
 export default class WindInputMethodAbility extends InputMethodExtensionAbility {
   private imeAbility?: inputMethodEngine.InputMethodAbility;
+  private keyboardDelegate?: inputMethodEngine.KeyboardDelegate;
+  private panel?: inputMethodEngine.Panel;
 
   onCreate(want: Want): void {
-    console.info(`[FlyPY] IME onCreate: ${nativeBridge.version()}`);
+    const bridge = WindCoreBridge.getInstance();
+    bridge.init(this.context.filesDir, this.context.cacheDir);
+    console.info(`[FlyPY] IME onCreate, native=${bridge.version()}`);
+
     this.imeAbility = inputMethodEngine.getInputMethodAbility();
-    this.imeAbility.on('inputStart', (_controller: inputMethodEngine.KeyboardController,
-      _client: inputMethodEngine.InputClient): void => {
-      console.info('[FlyPY] inputStart');
-    });
-    this.imeAbility.on('inputStop', (): void => {
-      console.info('[FlyPY] inputStop');
-    });
+    this.keyboardDelegate = inputMethodEngine.getKeyboardDelegate();
+    this.imeAbility.on('inputStart', this.onInputStart);
+    this.imeAbility.on('inputStop', this.onInputStop);
+    this.keyboardDelegate.on('keyEvent', this.onKeyEvent);
+    this.createKeyboardPanel();
   }
 
+  private async createKeyboardPanel(): Promise<void> {
+    if (this.imeAbility === undefined) {
+      return;
+    }
+    try {
+      const panel = await this.imeAbility.createPanel(this.context, {
+        type: inputMethodEngine.PanelType.SOFT_KEYBOARD,
+        flag: inputMethodEngine.PanelFlag.FLG_FIXED
+      });
+      this.panel = panel;
+      await panel.setUiContent('pages/KeyboardPanel');
+    } catch (err) {
+      console.error(`[FlyPY] createPanel failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  private readonly onInputStart = (
+    _controller: inputMethodEngine.KeyboardController,
+    client: inputMethodEngine.InputClient
+  ): void => {
+    WindCoreBridge.getInstance().bindInputClient(client);
+  };
+
+  private readonly onInputStop = (): void => {
+    WindCoreBridge.getInstance().unbindInputClient();
+  };
+
+  /** 物理键盘：字符/空格/退格/回车喂给核心，其余交还系统。 */
+  private readonly onKeyEvent = (event: KeyEvent): boolean => {
+    if (event.action !== Action.DOWN) {
+      return false;
+    }
+    const bridge = WindCoreBridge.getInstance();
+    const uc = event.unicodeChar;
+    if (uc === 32) {
+      bridge.press(1, 0, 0, 1);
+      return true;
+    }
+    if (uc === 8) {
+      bridge.press(2, 0, 0, 1);
+      return true;
+    }
+    if (uc === 10 || uc === 13) {
+      bridge.press(3, 0, 0, 1);
+      return true;
+    }
+    if (uc > 0 && uc < 0x10000) {
+      bridge.press(0, uc, event.shiftKey ? 1 : 0, 1);
+      return true;
+    }
+    return false;
+  };
+
   onDestroy(): void {
+    if (this.panel !== undefined && this.imeAbility !== undefined) {
+      this.imeAbility.destroyPanel(this.panel);
+      this.panel = undefined;
+    }
     console.info('[FlyPY] IME onDestroy');
   }
 }
