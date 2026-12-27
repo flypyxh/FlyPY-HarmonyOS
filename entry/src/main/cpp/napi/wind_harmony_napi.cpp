@@ -28,7 +28,7 @@ bool ReadString(napi_env env, const napi_value *argv, size_t index, std::string 
     }
     out.resize(len);
     size_t copied = 0;
-    if (napi_get_value_string_utf8(env, argv[index], out.data(), len + 1, &copied) != napi_ok) {
+    if (napi_get_value_string_utf8(env, argv[index], &out[0], len + 1, &copied) != napi_ok) {
         return false;
     }
     out.resize(copied);
