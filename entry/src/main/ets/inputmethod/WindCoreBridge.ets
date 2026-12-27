@@ -214,20 +214,48 @@ export class WindCoreBridge {
     }
   }
 
-  private applyResult(json: string): void {
+  private applyResult(json: string, kind?: number, ch?: number, shifted?: number): void {
     if (this.client === undefined) {
       return;
     }
     try {
       const result = JSON.parse(json) as KeyResult;
       const ops: EditOp[] = result.ops;
+      console.info(`[FlyPY] result consumed=${result.consumed} ops=${ops.length} raw=${json}`);
       for (let i = 0; i < ops.length; i++) {
         const op: EditOp = ops[i];
         this.applyOp(op);
       }
+      // 核心声明未消费且未给编辑指令（英文模式/未绑定键直通）：由宿主原样上屏。
+      if (!result.consumed && ops.length === 0 && kind !== undefined) {
+        this.applyPassthrough(kind, ch === undefined ? 0 : ch, shifted === undefined ? 0 : shifted);
+      }
     } catch (err) {
       const e = err as Error;
       console.error(`[FlyPY] applyResult failed: ${e.message}; raw=${json}`);
+    }
+  }
+
+  private applyPassthrough(kind: number, ch: number, shifted: number): void {
+    const client = this.client;
+    if (client === undefined) {
+      return;
+    }
+    if (kind === 0 || kind === 4) {
+      if (ch === 0) {
+        return;
+      }
+      let text: string = String.fromCodePoint(ch);
+      if (shifted !== 0 && text.length === 1) {
+        text = text.toUpperCase();
+      }
+      client.insertText(text);
+    } else if (kind === 1) {
+      client.insertText(' ');
+    } else if (kind === 2) {
+      client.deleteBackward(1);
+    } else if (kind === 3) {
+      client.insertText('\n');
     }
   }
 
@@ -273,7 +301,7 @@ export class WindCoreBridge {
     if (this.core === undefined) {
       return;
     }
-    this.applyResult(nativeBridge.press(this.core, kind, ch, shifted, source));
+    this.applyResult(nativeBridge.press(this.core, kind, ch, shifted, source), kind, ch, shifted);
   }
 
   selectCandidate(index: number): void {
