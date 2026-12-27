@@ -78,6 +78,11 @@ export class WindCoreBridge {
       }
       this.core = created as HarmonyCore;
       console.warn('[FlyPY] core created');
+      try {
+        console.info(`[FlyPY] config head=${nativeBridge.configSnapshot(this.core).slice(0, 220)}`);
+      } catch (_err) {
+        // 诊断快照失败不影响输入
+      }
       this.initializing = false;
       if (this.pendingClient !== undefined) {
         const pending = this.pendingClient;
@@ -97,15 +102,8 @@ export class WindCoreBridge {
       });
   }
 
-  /** 首次安装时把随包最小数据（含主码表与 fl 词库）释放到应用沙箱 data 目录。 */
+  /** 把随包最小数据（含主码表与 fl 词库）释放并校验到应用沙箱 data 目录。 */
   private async ensureBundledData(filesDir: string, context: Context): Promise<void> {
-    const marker = filesDir + '/data/.bundled_v1';
-    try {
-      fileIo.accessSync(marker);
-      return;
-    } catch (_err) {
-      // 尚未释放
-    }
     const files: string[] = [
       'data/config.toml',
       'data/schemas/flypy.schema.toml',
@@ -115,18 +113,33 @@ export class WindCoreBridge {
     this.ensureDir(filesDir + '/data');
     this.ensureDir(filesDir + '/data/schemas');
     this.ensureDir(filesDir + '/data/schemas/flypy');
+    let refreshed = 0;
     for (let i = 0; i < files.length; i++) {
       const rel = files[i];
       const bytes = await context.resourceManager.getRawFileContent(rel);
+      // 复制为恰好 byteLength 的新缓冲，避免把 Uint8Array 底层多余字节写进配置文件。
+      const exact = new Uint8Array(bytes);
+      const buf = exact.buffer as ArrayBuffer;
       const dst = filesDir + '/' + rel;
-      const fo = fileIo.openSync(dst,
-        fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+      let need = true;
       try {
-        fileIo.writeSync(fo.fd, bytes.buffer as ArrayBuffer);
-      } finally {
-        fileIo.closeSync(fo.fd);
+        need = fileIo.statSync(dst).size !== buf.byteLength;
+      } catch (_err) {
+        need = true;
       }
+      if (need) {
+        const fo = fileIo.openSync(dst,
+          fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+        try {
+          fileIo.writeSync(fo.fd, buf);
+        } finally {
+          fileIo.closeSync(fo.fd);
+        }
+        refreshed++;
+      }
+      console.info(`[FlyPY] data ${rel} size=${buf.byteLength} refreshed=${need ? 1 : 0}`);
     }
+    const marker = filesDir + '/data/.bundled_v1';
     const mf = fileIo.openSync(marker,
       fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
     try {
@@ -134,7 +147,7 @@ export class WindCoreBridge {
     } finally {
       fileIo.closeSync(mf.fd);
     }
-    console.info(`[FlyPY] bundled data extracted (${files.length} files)`);
+    console.info(`[FlyPY] bundled data ready (${files.length} files, refreshed ${refreshed})`);
   }
 
   private ensureDir(path: string): void {
@@ -182,6 +195,7 @@ export class WindCoreBridge {
           page: data.page,
           totalPages: data.total_pages
         });
+        console.info(`[FlyPY] frame preedit=${data.preedit} has=${data.has_candidates} composing=${data.composing}`);
         this.refreshCandidates();
       } else if (env.type === 'hide_candidates') {
         AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
@@ -209,6 +223,11 @@ export class WindCoreBridge {
         items.push({ text: win.items[i], index: win.offset + i });
       }
       AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', items);
+      const top: string[] = [];
+      for (let i = 0; i < items.length && i < 3; i++) {
+        top.push(items[i].text);
+      }
+      console.info(`[FlyPY] candidates total=${win.total} top=[${top.join(',')}]`);
     } catch (err) {
       console.error(`[FlyPY] refreshCandidates failed: ${JSON.stringify(err)}`);
     }
