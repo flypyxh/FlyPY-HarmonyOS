@@ -48,6 +48,7 @@ jobs:
           ls -ld "$OHOS_NDK_HOME/native/sysroot"
           rustc --version
           rustup target list --installed | grep ohos
+          find "$OHOS_NDK_HOME/native/sysroot/usr/lib" -name "*time_service*" | head -10
 
       - name: cargo check (aarch64-unknown-linux-ohos)
         working-directory: WindInput-HarmonyOS

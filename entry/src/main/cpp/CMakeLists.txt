@@ -27,7 +27,9 @@ add_library(wind_harmony_napi SHARED
     napi/wind_harmony_napi.cpp
 )
 
+# chrono 在 OHOS target 上经 OH_TimeService_GetTimeZone 取系统时区，需链接 TimeService NDK。
 target_link_libraries(wind_harmony_napi PUBLIC
     wind_harmony
     libace_napi.z.so
+    libtime_service_ndk.so
 )
