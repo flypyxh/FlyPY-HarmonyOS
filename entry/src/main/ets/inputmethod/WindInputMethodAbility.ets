@@ -54,10 +54,10 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     }
     try {
       const disp = display.getDefaultDisplaySync();
-      // 平板/2in1 372vp：顶栏 40 + 候选 32 + 4 行键 232 + 底栏 40 + 手势条留白 18 + 余量 10。
-      // 手机 314vp：隐藏底栏 40 + 手势条留白 18，保留顶栏/候选/4 行键。
+      // 平板/2in1 340vp：顶栏/候选共用 40 + 4 行键 216 + 底栏 40 + 手势条留白 18 + 余量 26。
+      // 手机 282vp：隐藏底栏 40 + 手势条留白 18 + 原候选独立行 32，保留共用栏/4 行键。
       const isPhone = deviceInfo.deviceType === 'phone';
-      const panelVp = isPhone ? 314 : 372;
+      const panelVp = isPhone ? 282 : 340;
       const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
       const keyHeight = Math.min(Math.round(panelVp * density), Math.round(disp.height * 0.55));
       console.warn(`[FlyPY] createPanel start, ${disp.width}x${disp.height}, device=${deviceInfo.deviceType}, panelVp=${panelVp}, keyHeight=${keyHeight}`);

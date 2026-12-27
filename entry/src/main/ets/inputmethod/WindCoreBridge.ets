@@ -311,10 +311,11 @@ export class WindCoreBridge {
       return;
     }
     try {
-      const win = JSON.parse(nativeBridge.candidates(this.core, 0, 32)) as CandidateWindow;
+      const win: CandidateWindow =
+        JSON.parse(nativeBridge.candidates(this.core, 0, 32)) as CandidateWindow;
       const items: FlypyCandidateItem[] = [];
       for (let i = 0; i < win.items.length; i++) {
-        const comment = i < win.comments.length ? win.comments[i] : '';
+        const comment: string = i < win.comments.length ? win.comments[i] : '';
         items.push({ text: win.items[i], index: win.offset + i, comment: comment });
       }
       AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', items);

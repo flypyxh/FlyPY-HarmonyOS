@@ -327,71 +327,67 @@ struct KeyboardPanel {
 
   build() {
     Column() {
-      // 编码 / 候选条：候选序号紧靠左边编码，字号高度不变；去掉「小鹤音形 / v0.1.4」品牌版本占位
+      // 图标栏与候选栏共用同一行：无编码时显示图标，输入时原地切换为编码+序号+候选；不含品牌版本行
       Row() {
-        if (this.frame.preedit.length > 0) {
-          Text(this.frame.preedit)
-            .fontSize(14)
-            .fontColor(this.skin.preeditFg)
-            .margin({ left: 12, right: 6 })
-        }
-        Scroll() {
-          Row() {
-            ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
-              Row() {
-                Text((idx + 1).toString())
-                  .fontSize(12)
-                  .fontColor(this.skin.hintFg)
-                  .margin({ right: 4 })
-                Text(item.text)
-                  .fontSize(18)
-                  .fontColor(idx === 0 ? this.skin.firstCandidateFg : this.skin.candidateFg)
-                if (item.comment.length > 0) {
-                  Text(item.comment)
-                    .fontSize(13)
-                    .fontColor(this.skin.hintFg)
-                    .margin({ left: 4 })
-                }
-              }
-              .alignItems(VerticalAlign.Bottom)
-              .padding({ left: 6, right: 12 })
-              .onClick(() => {
-                this.shiftOn = false;
-                WindCoreBridge.getInstance().selectCandidate(item.index);
-              })
-            }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
+        if (this.frame.preedit.length > 0 || this.candidates.length > 0) {
+          if (this.frame.preedit.length > 0) {
+            Text(this.frame.preedit)
+              .fontSize(14)
+              .fontColor(this.skin.preeditFg)
+              .margin({ left: 12, right: 6 })
           }
+          Scroll() {
+            Row() {
+              ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
+                Row() {
+                  Text((idx + 1).toString())
+                    .fontSize(12)
+                    .fontColor(this.skin.hintFg)
+                    .margin({ right: 4 })
+                  Text(item.text)
+                    .fontSize(18)
+                    .fontColor(idx === 0 ? this.skin.firstCandidateFg : this.skin.candidateFg)
+                  if (item.comment.length > 0) {
+                    Text(item.comment)
+                      .fontSize(13)
+                      .fontColor(this.skin.hintFg)
+                      .margin({ left: 4 })
+                  }
+                }
+                .alignItems(VerticalAlign.Bottom)
+                .padding({ left: 6, right: 12 })
+                .onClick(() => {
+                  this.shiftOn = false;
+                  WindCoreBridge.getInstance().selectCandidate(item.index);
+                })
+              }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
+            }
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .layoutWeight(1)
+        } else {
+          this.topIcon(this.skin.vtOpen, 44)
+          Stack({ alignContent: Alignment.Center }) {
+            Image(this.chineseMode ? this.skin.vtCn : this.skin.vtEn)
+              .height(40)
+              .width(52)
+              .objectFit(ImageFit.Contain)
+          }
+          .width(52)
+          .height(40)
+          .onClick(() => {
+            WindCoreBridge.getInstance().toggleChinese();
+          })
+          this.topIcon(this.skin.vtClip, 44)
+          this.topIcon(this.skin.vtUrf, 44)
+          this.topIcon(this.skin.vtDay, 44)
+          Blank()
+          this.topIcon(this.skin.vtHide, 44)
         }
-        .scrollable(ScrollDirection.Horizontal)
-        .layoutWeight(1)
-      }
-      .width('100%')
-      .height(32)
-      .backgroundColor(this.skin.candidateBg)
-
-      // 顶部工具条：降下来紧靠键盘；暂只启用中英文切换
-      Row() {
-        this.topIcon(this.skin.vtOpen, 44)
-        Stack({ alignContent: Alignment.Center }) {
-          Image(this.chineseMode ? this.skin.vtCn : this.skin.vtEn)
-            .height(40)
-            .width(52)
-            .objectFit(ImageFit.Contain)
-        }
-        .width(52)
-        .height(40)
-        .onClick(() => {
-          WindCoreBridge.getInstance().toggleChinese();
-        })
-        this.topIcon(this.skin.vtClip, 44)
-        this.topIcon(this.skin.vtUrf, 44)
-        this.topIcon(this.skin.vtDay, 44)
-        Blank()
-        this.topIcon(this.skin.vtHide, 44)
       }
       .width('100%')
       .height(40)
-      .backgroundColor(this.skin.statusBg)
+      .backgroundColor(this.frame.preedit.length > 0 ? this.skin.candidateBg : this.skin.statusBg)
 
       // 键区：无行列缝隙，键帽图片按原始态铺满
       Column() {
