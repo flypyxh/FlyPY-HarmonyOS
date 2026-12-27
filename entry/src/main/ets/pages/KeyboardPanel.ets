@@ -336,34 +336,32 @@ struct KeyboardPanel {
               .fontColor(this.skin.preeditFg)
               .margin({ left: 12, right: 6 })
           }
-          Scroll() {
-            Row() {
-              ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
-                Row() {
-                  Text((idx + 1).toString())
-                    .fontSize(12)
+          Row() {
+            ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
+              Row() {
+                Text((idx + 1).toString())
+                  .fontSize(12)
+                  .fontColor(this.skin.hintFg)
+                  .margin({ right: 4 })
+                Text(item.text)
+                  .fontSize(18)
+                  .fontColor(idx === 0 ? this.skin.firstCandidateFg : this.skin.candidateFg)
+                if (item.comment.length > 0) {
+                  Text(item.comment)
+                    .fontSize(13)
                     .fontColor(this.skin.hintFg)
-                    .margin({ right: 4 })
-                  Text(item.text)
-                    .fontSize(18)
-                    .fontColor(idx === 0 ? this.skin.firstCandidateFg : this.skin.candidateFg)
-                  if (item.comment.length > 0) {
-                    Text(item.comment)
-                      .fontSize(13)
-                      .fontColor(this.skin.hintFg)
-                      .margin({ left: 4 })
-                  }
+                    .margin({ left: 4 })
                 }
-                .alignItems(VerticalAlign.Bottom)
-                .padding({ left: 6, right: 12 })
-                .onClick(() => {
-                  this.shiftOn = false;
-                  WindCoreBridge.getInstance().selectCandidate(item.index);
-                })
-              }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
-            }
+              }
+              .alignItems(VerticalAlign.Bottom)
+              .padding({ left: 6, right: 12 })
+              .onClick(() => {
+                this.shiftOn = false;
+                WindCoreBridge.getInstance().selectCandidate(item.index);
+              })
+            }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
           }
-          .scrollable(ScrollDirection.Horizontal)
+          .justifyContent(FlexAlign.Start)
           .layoutWeight(1)
         } else {
           this.topIcon(this.skin.vtOpen, 44)
@@ -576,7 +574,8 @@ struct KeyboardPanel {
             .layoutWeight(14)
             .height(54)
             .onClick(() => {
-              this.onSymbol(this.chineseMode ? '。' : '.');
+              // 中文标点由 core 标点转换层产出；送 ASCII 源字符才能触发顶码上屏。
+              this.onSymbol('.');
             })
             Button() {
               Stack({ alignContent: Alignment.Center }) {
@@ -625,7 +624,8 @@ struct KeyboardPanel {
             .layoutWeight(14)
             .height(54)
             .onClick(() => {
-              this.onSymbol(this.chineseMode ? '，' : ',');
+              // 同上：送 ASCII ','，中文态由 core 顶码并转成全角 '，'。
+              this.onSymbol(',');
             })
             Button() {
               Stack({ alignContent: Alignment.Center }) {
