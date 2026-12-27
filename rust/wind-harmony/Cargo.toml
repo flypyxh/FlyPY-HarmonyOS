@@ -1,0 +1,10 @@
+[package]
+name = "wind-harmony"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 绑定层经 wind-mobile 这一条边对接主仓核心；本 crate 本身不引入 uniffi/jni 之类的绑定框架。
+# 两仓并列存放时 path 相对位置：WindInput-HarmonyOS/rust/wind-harmony -> ../WindInput/wind_input/crates/wind-mobile
+[dependencies]
+wind-mobile = { path = "../../../WindInput/wind_input/crates/wind-mobile" }

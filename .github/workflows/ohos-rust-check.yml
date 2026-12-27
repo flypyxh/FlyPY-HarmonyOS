@@ -1,0 +1,52 @@
+name: OHOS Rust Feasibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ohos-rust-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout HarmonyOS repo
+        uses: actions/checkout@v4
+        with:
+          path: WindInput-HarmonyOS
+
+      - name: Checkout WindInput core repo (sibling for path deps)
+        uses: actions/checkout@v4
+        with:
+          repository: flypyxh/WindInput
+          ref: main
+          path: WindInput
+
+      - name: Setup Rust with OHOS targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos,x86_64-unknown-linux-ohos
+
+      - name: Setup HarmonyOS CLI tools / NDK
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: 26.0.1.450
+          cache: true
+
+      - name: Verify OHOS NDK layout
+        run: |
+          echo "OHOS_NDK_HOME=$OHOS_NDK_HOME"
+          ls -l "$OHOS_NDK_HOME/native/llvm/bin/clang"
+          ls -ld "$OHOS_NDK_HOME/native/sysroot"
+          rustc --version
+          rustup target list --installed | grep ohos
+
+      - name: cargo check (aarch64-unknown-linux-ohos)
+        working-directory: WindInput-HarmonyOS
+        run: cargo check --target aarch64-unknown-linux-ohos -p wind-harmony
+
+      - name: cargo check (x86_64-unknown-linux-ohos)
+        working-directory: WindInput-HarmonyOS
+        run: cargo check --target x86_64-unknown-linux-ohos -p wind-harmony
