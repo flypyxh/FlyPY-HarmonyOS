@@ -14,6 +14,9 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
 
   onCreate(want: Want): void {
     console.warn('[FlyPY] IME onCreate enter');
+    const isPhone = deviceInfo.deviceType === 'phone';
+    AppStorage.setOrCreate<boolean>('flypy_is_phone', isPhone);
+    console.warn(`[FlyPY] isPhone=${isPhone}`);
     this.applyColorMode(this.context.config.colorMode);
     try {
       const callback: EnvironmentCallback = {

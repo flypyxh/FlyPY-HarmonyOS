@@ -1,5 +1,4 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
-import { deviceInfo } from '@kit.BasicServicesKit';
 import { FlypyFrame, FlypyCandidateItem, WindCoreBridge } from '../inputmethod/WindCoreBridge';
 
 const EMPTY_FRAME: FlypyFrame = {
@@ -115,11 +114,10 @@ struct KeyboardPanel {
   @StorageLink('flypy_candidates') candidates: FlypyCandidateItem[] = [];
   @StorageLink('flypy_chinese') chineseMode: boolean = true;
   @StorageProp('flypy_dark') @Watch('onDarkChange') dark: boolean = false;
+  @StorageProp('flypy_is_phone') isPhone: boolean = false;
   @State private skin: SkinColors = DAY_SKIN;
   @State private shiftOn: boolean = false;
   @State private numeric: boolean = false;
-
-  private readonly isPhone: boolean = deviceInfo.deviceType === 'phone';
 
   private readonly letterRows: string[][] = [
     ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
