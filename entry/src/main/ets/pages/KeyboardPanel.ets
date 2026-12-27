@@ -1,4 +1,5 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { inputMethod } from '@kit.IMEKit';
 import { FlypyFrame, FlypyCandidateItem, WindCoreBridge } from '../inputmethod/WindCoreBridge';
 
 const EMPTY_FRAME: FlypyFrame = {
@@ -21,7 +22,6 @@ interface SkinColors {
   candidateFg: string;
   firstCandidateFg: string;
   preeditFg: string;
-  brandFg: string;
   shiftOnFg: string;
   gestureBar: string;
   bdb: Resource;
@@ -53,7 +53,6 @@ const DAY_SKIN: SkinColors = {
   candidateFg: '#666666',
   firstCandidateFg: '#D75642',
   preeditFg: '#7B8987',
-  brandFg: '#9AA4B5',
   shiftOnFg: '#008080',
   gestureBar: '#B4BCC8',
   bdb: $r('app.media.bdb'),
@@ -85,7 +84,6 @@ const NIGHT_SKIN: SkinColors = {
   candidateFg: '#aaaaaa',
   firstCandidateFg: '#FFB5B0',
   preeditFg: '#888888',
-  brandFg: '#777E8C',
   shiftOnFg: '#0099FF',
   gestureBar: '#3A3D40',
   bdb: $r('app.media.bdb_ye'),
@@ -119,6 +117,7 @@ struct KeyboardPanel {
   @State private shiftOn: boolean = false;
   @State private numeric: boolean = false;
 
+  /** 字母键各占 10% 宽，功能键各占 14%，空格 44%。 */
   private readonly letterRows: string[][] = [
     ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
     ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
@@ -131,12 +130,15 @@ struct KeyboardPanel {
     ['♀', '✂', '□', '▫', '_', '\\', ':']
   ];
 
-  private readonly numMainRows: string[][] = [
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
-    ['@', '#', '¥', '%', '&', '*', '(', ')', '_', '+']
-  ];
-
-  private readonly numThirdRow: string[] = ['-', '=', '/', ':', ';', '?', '!'];
+  /** 数字键盘 5 列 × 4 行，按小胖数字层结构：主字符 / 右上角标。 */
+  private readonly numRow1: string[] = ['+', '1', '2', '3', '↖'];
+  private readonly numRow1Hints: string[] = ['@', '', '', '', '▣'];
+  private readonly numRow2: string[] = ['-', '4', '5', '6', '='];
+  private readonly numRow2Hints: string[] = ['%', '', '', '', ''];
+  private readonly numRow3: string[] = ['*', '7', '8', '9', ''];
+  private readonly numRow3Hints: string[] = ['#', '', '', '', ''];
+  private readonly numRow4: string[] = ['/', ',', '0', '.', ''];
+  private readonly numRow4Hints: string[] = [':', '¥', '$', '€', ''];
 
   private onDarkChange(): void {
     this.skin = this.dark ? NIGHT_SKIN : DAY_SKIN;
@@ -185,25 +187,54 @@ struct KeyboardPanel {
   }
 
   private topKeyLabel(ch: string, rowIdx: number, colIdx: number): string {
-    if (this.numeric) {
-      return '';
-    }
     return this.letterHints[rowIdx][colIdx];
   }
 
-  /** 把皮肤键帽 PNG 铺满按键，圆角由容器裁剪。 */
-  @Builder
-  private keyCap(bg: Resource, radius: number = 24) {
-    Stack({ alignContent: Alignment.Center }) {
-      Image(bg)
-        .width('100%')
-        .height('100%')
-        .objectFit(ImageFit.Fill)
+  /** 平板底栏左侧地球：轮换切换到下一个已启用输入法（当前输入法应用可调用 switchInputMethod）。 */
+  private async switchIme(): Promise<void> {
+    try {
+      const list: Array<inputMethod.InputMethodProperty> =
+        await inputMethod.getSetting().getInputMethods(true);
+      if (list.length <= 1) {
+        console.info('[FlyPY] switchIme: only one enabled ime');
+        return;
+      }
+      const cur = inputMethod.getCurrentInputMethod();
+      let idx = -1;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].name === cur.name && list[i].id === cur.id) {
+          idx = i;
+          break;
+        }
+      }
+      const next = list[(idx + 1) % list.length];
+      const ok = await inputMethod.switchInputMethod(next);
+      console.info(`[FlyPY] switchIme -> ${next.name}/${next.id} ok=${ok}`);
+    } catch (err) {
+      console.error(`[FlyPY] switchIme failed: ${JSON.stringify(err)}`);
     }
-    .width('100%')
-    .height(54)
-    .borderRadius(radius)
-    .clip(true)
+  }
+
+  /** 平板底栏右侧：结束输入会话以隐藏软键盘。 */
+  private hideKeyboard(): void {
+    try {
+      inputMethod.getController().stopInputSession()
+        .then((ok: boolean): void => { console.info(`[FlyPY] hideKeyboard ok=${ok}`); })
+        .catch((err: Object): void => {
+          console.error(`[FlyPY] hideKeyboard failed: ${JSON.stringify(err)}`);
+        });
+    } catch (err) {
+      console.error(`[FlyPY] hideKeyboard threw: ${JSON.stringify(err)}`);
+    }
+  }
+
+  /** 皮肤键帽 PNG 原始态铺满，不做圆角裁剪；缝隙由图片周围透明区提供。 */
+  @Builder
+  private keyCap(bg: Resource) {
+    Image(bg)
+      .width('100%')
+      .height('100%')
+      .objectFit(ImageFit.Fill)
   }
 
   @Builder
@@ -219,9 +250,126 @@ struct KeyboardPanel {
     .justifyContent(FlexAlign.Center)
   }
 
+  @Builder
+  private letterKey(ch: string, hint: string, colIdx: number) {
+    Button() {
+      Stack({ alignContent: Alignment.Center }) {
+        this.keyCap(this.skin.bdb)
+        Column() {
+          Text(hint)
+            .fontSize(10)
+            .fontColor(this.skin.hintFg)
+            .fontFamily('HarmonyOS Sans')
+            .height(14)
+          Text(this.visibleChar(ch))
+            .fontSize(21)
+            .fontColor(this.skin.fg)
+            .fontFamily('HarmonyOS Sans')
+            .fontWeight(FontWeight.Medium)
+            .height(26)
+        }
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+      }
+      .width('100%')
+      .height('100%')
+    }
+    .padding(0)
+    .backgroundColor(Color.Transparent)
+    .layoutWeight(10)
+    .height(54)
+    .onClick(() => {
+      this.onChar(ch);
+    })
+  }
+
+  @Builder
+  private numKey(main: string, hint: string, colIdx: number) {
+    Button() {
+      Stack({ alignContent: Alignment.Center }) {
+        this.keyCap(this.skin.bdb)
+        Stack({ alignContent: Alignment.Center }) {
+          Text(main)
+            .fontSize(24)
+            .fontColor(this.skin.fg)
+            .fontFamily('HarmonyOS Sans')
+            .fontWeight(FontWeight.Medium)
+        }
+        .width('100%')
+        .height('100%')
+        if (hint.length > 0) {
+          Stack({ alignContent: Alignment.TopEnd }) {
+            Text(hint)
+              .fontSize(12)
+              .fontColor(this.skin.hintFg)
+              .fontFamily('HarmonyOS Sans')
+              .margin({ top: 6, right: 8 })
+          }
+          .width('100%')
+          .height('100%')
+        }
+      }
+      .width('100%')
+      .height('100%')
+    }
+    .padding(0)
+    .backgroundColor(Color.Transparent)
+    .layoutWeight(20)
+    .height(54)
+    .onClick(() => {
+      if (colIdx === 4) {
+        this.numeric = false;
+      } else {
+        this.onSymbol(main);
+      }
+    })
+  }
+
   build() {
     Column() {
-      // 顶部工具条：≡ / 中英 / 剪贴板 / 刷新 / 日夜 / 收起（淡然皮肤 vt_* 图标）
+      // 编码 / 候选条：候选序号紧靠左边编码，字号高度不变；去掉「小鹤音形 / v0.1.4」品牌版本占位
+      Row() {
+        if (this.frame.preedit.length > 0) {
+          Text(this.frame.preedit)
+            .fontSize(14)
+            .fontColor(this.skin.preeditFg)
+            .margin({ left: 12, right: 6 })
+        }
+        Scroll() {
+          Row() {
+            ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
+              Row() {
+                Text((idx + 1).toString())
+                  .fontSize(12)
+                  .fontColor(this.skin.hintFg)
+                  .margin({ right: 4 })
+                Text(item.text)
+                  .fontSize(18)
+                  .fontColor(idx === 0 ? this.skin.firstCandidateFg : this.skin.candidateFg)
+                if (item.comment.length > 0) {
+                  Text(item.comment)
+                    .fontSize(13)
+                    .fontColor(this.skin.hintFg)
+                    .margin({ left: 4 })
+                }
+              }
+              .alignItems(VerticalAlign.Bottom)
+              .padding({ left: 6, right: 12 })
+              .onClick(() => {
+                this.shiftOn = false;
+                WindCoreBridge.getInstance().selectCandidate(item.index);
+              })
+            }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .layoutWeight(1)
+      }
+      .width('100%')
+      .height(32)
+      .backgroundColor(this.skin.candidateBg)
+
+      // 顶部工具条：降下来紧靠键盘；暂只启用中英文切换
       Row() {
         this.topIcon(this.skin.vtOpen, 44)
         Stack({ alignContent: Alignment.Center }) {
@@ -245,311 +393,271 @@ struct KeyboardPanel {
       .height(40)
       .backgroundColor(this.skin.statusBg)
 
-      // 编码 / 候选条
-      Row() {
-        if (this.frame.preedit.length > 0) {
-          Text(this.frame.preedit)
-            .fontSize(14)
-            .fontColor(this.skin.preeditFg)
-            .margin({ left: 12, right: 6 })
-        }
-        Scroll() {
-          Row() {
-            ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
-              Text(item.text)
-                .fontSize(18)
-                .fontColor(idx === 0 ? this.skin.firstCandidateFg : this.skin.candidateFg)
-                .padding({ left: 12, right: 12 })
-                .onClick(() => {
-                  this.shiftOn = false;
-                  WindCoreBridge.getInstance().selectCandidate(item.index);
-                })
-            }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text)
-          }
-        }
-        .scrollable(ScrollDirection.Horizontal)
-        .layoutWeight(1)
-        if (this.candidates.length === 0) {
-          Text('小鹤音形')
-            .fontSize(13)
-            .fontColor(this.skin.brandFg)
-            .margin({ right: 12 })
-        }
-        Text('v0.1.4')
-          .fontSize(9)
-          .fontColor(this.skin.brandFg)
-          .margin({ right: 8 })
-      }
-      .width('100%')
-      .height(32)
-      .backgroundColor(this.skin.candidateBg)
-
-      // 主字母区 / 数字符号区
+      // 键区：无行列缝隙，键帽图片按原始态铺满
       Column() {
-        ForEach(this.numeric ? this.numMainRows : this.letterRows.slice(0, 2), (row: string[], rowIdx: number) => {
+        if (this.numeric) {
+          // 数字键盘：5 列 × 4 行，每列 20%
           Row() {
-            if (!this.numeric && rowIdx === 1) {
-              Row().layoutWeight(0.45)
-            }
-            ForEach(row, (ch: string, colIdx: number) => {
-              Button() {
-                Stack({ alignContent: Alignment.Center }) {
-                  this.keyCap(this.skin.bdb)
-                  Column() {
-                    Text(this.topKeyLabel(ch, rowIdx, colIdx))
-                      .fontSize(10)
-                      .fontColor(this.skin.hintFg)
-                      .fontFamily('HarmonyOS Sans')
-                      .height(14)
-                    Text(this.numeric ? ch : this.visibleChar(ch))
-                      .fontSize(21)
-                      .fontColor(this.skin.fg)
-                      .fontFamily('HarmonyOS Sans')
-                      .fontWeight(FontWeight.Medium)
-                      .height(26)
-                  }
-                  .justifyContent(FlexAlign.Center)
-                  .alignItems(HorizontalAlign.Center)
-                }
-                .width('100%')
-                .height('100%')
-              }
-              .padding(0)
-              .backgroundColor(Color.Transparent)
-              .borderRadius(24)
-              .layoutWeight(1)
-              .height(54)
-              .margin({ left: 2, right: 2 })
-              .onClick(() => {
-                if (this.numeric) {
-                  this.onSymbol(ch);
-                } else {
-                  this.onChar(ch);
-                }
-              })
-            }, (ch: string) => rowIdx.toString() + '_' + ch)
-            if (!this.numeric && rowIdx === 1) {
-              Row().layoutWeight(0.45)
-            }
+            ForEach(this.numRow1, (main: string, colIdx: number) => {
+              this.numKey(main, this.numRow1Hints[colIdx], colIdx)
+            }, (main: string) => 'n1_' + main)
           }
           .width('100%')
-          .height(58)
-        }, (_row: string[], idx: number) => idx.toString())
-
-        // 第三行：Shift + 7 字母/符号 + 退格
-        Row() {
-          Button() {
-            Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(this.skin.gnb)
-              Image(this.shiftOn ? this.skin.tbCaps : this.skin.tbDx)
-                .width(28)
-                .height(28)
-                .objectFit(ImageFit.Contain)
-            }
-            .width('100%')
-            .height('100%')
-          }
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .borderRadius(24)
-          .layoutWeight(1.45)
           .height(54)
-          .margin({ left: 3, right: 3 })
-          .onClick(() => {
-            this.shiftOn = !this.shiftOn;
-          })
-          ForEach(this.numeric ? this.numThirdRow : this.letterRows[2], (ch: string, colIdx: number) => {
+
+          Row() {
+            ForEach(this.numRow2, (main: string, colIdx: number) => {
+              this.numKey(main, this.numRow2Hints[colIdx], -1)
+            }, (main: string) => 'n2_' + main)
+          }
+          .width('100%')
+          .height(54)
+
+          Row() {
+            ForEach(this.numRow3, (main: string, colIdx: number) => {
+              if (colIdx === 4) {
+                Button() {
+                  Stack({ alignContent: Alignment.Center }) {
+                    this.keyCap(this.skin.gnb)
+                    Image(this.skin.tbHs)
+                      .width(28)
+                      .height(28)
+                      .objectFit(ImageFit.Contain)
+                  }
+                  .width('100%')
+                  .height('100%')
+                }
+                .padding(0)
+                .backgroundColor(Color.Transparent)
+                .layoutWeight(20)
+                .height(54)
+                .onClick(() => {
+                  WindCoreBridge.getInstance().press(2, 0, 0, 0);
+                })
+              } else {
+                this.numKey(main, this.numRow3Hints[colIdx], -1)
+              }
+            }, (main: string) => 'n3_' + main)
+          }
+          .width('100%')
+          .height(54)
+
+          Row() {
+            ForEach(this.numRow4, (main: string, colIdx: number) => {
+              if (colIdx === 4) {
+                Button() {
+                  Stack({ alignContent: Alignment.Center }) {
+                    this.keyCap(this.skin.hcb)
+                    Image(this.skin.tbHc)
+                      .width(28)
+                      .height(28)
+                      .objectFit(ImageFit.Contain)
+                  }
+                  .width('100%')
+                  .height('100%')
+                }
+                .padding(0)
+                .backgroundColor(Color.Transparent)
+                .layoutWeight(20)
+                .height(54)
+                .onClick(() => {
+                  WindCoreBridge.getInstance().press(3, 0, 0, 0);
+                })
+              } else {
+                this.numKey(main, this.numRow4Hints[colIdx], -1)
+              }
+            }, (main: string) => 'n4_' + main)
+          }
+          .width('100%')
+          .height(54)
+        } else {
+          // 字母第一行：10 × 10%
+          Row() {
+            ForEach(this.letterRows[0], (ch: string, colIdx: number) => {
+              this.letterKey(ch, this.topKeyLabel(ch, 0, colIdx), colIdx)
+            }, (ch: string) => 'r1_' + ch)
+          }
+          .width('100%')
+          .height(54)
+
+          // 字母第二行：左右各 5% 缩进 + 9 × 10%
+          Row() {
+            Row().layoutWeight(5)
+            ForEach(this.letterRows[1], (ch: string, colIdx: number) => {
+              this.letterKey(ch, this.topKeyLabel(ch, 1, colIdx), colIdx)
+            }, (ch: string) => 'r2_' + ch)
+            Row().layoutWeight(5)
+          }
+          .width('100%')
+          .height(54)
+
+          // 第三行：大写锁定 14% + 7 字母 × 10% + 退格 14%
+          Row() {
             Button() {
               Stack({ alignContent: Alignment.Center }) {
-                this.keyCap(this.skin.bdb)
-                Column() {
-                  Text(this.numeric ? '' : this.letterHints[2][colIdx])
-                    .fontSize(10)
-                    .fontColor(this.skin.hintFg)
-                    .fontFamily('HarmonyOS Sans')
-                    .height(14)
-                  Text(this.numeric ? ch : this.visibleChar(ch))
-                    .fontSize(21)
-                    .fontColor(this.skin.fg)
-                    .fontFamily('HarmonyOS Sans')
-                    .fontWeight(FontWeight.Medium)
-                    .height(26)
-                }
-                .justifyContent(FlexAlign.Center)
-                .alignItems(HorizontalAlign.Center)
+                this.keyCap(this.skin.gnb)
+                Image(this.shiftOn ? this.skin.tbCaps : this.skin.tbDx)
+                  .width(28)
+                  .height(28)
+                  .objectFit(ImageFit.Contain)
               }
               .width('100%')
               .height('100%')
             }
             .padding(0)
             .backgroundColor(Color.Transparent)
-            .borderRadius(24)
-            .layoutWeight(1)
+            .layoutWeight(14)
             .height(54)
-            .margin({ left: 2, right: 2 })
             .onClick(() => {
-              if (this.numeric) {
-                this.onSymbol(ch);
-              } else {
-                this.onChar(ch);
-              }
+              this.shiftOn = !this.shiftOn;
             })
-          }, (ch: string) => 'r3_' + ch)
-          Button() {
-            Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(this.skin.gnb)
-              Image(this.skin.tbHs)
-                .width(28)
-                .height(28)
-                .objectFit(ImageFit.Contain)
-            }
-            .width('100%')
-            .height('100%')
-          }
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .borderRadius(24)
-          .layoutWeight(1.45)
-          .height(54)
-          .margin({ left: 3, right: 3 })
-          .onClick(() => {
-            WindCoreBridge.getInstance().press(2, 0, 0, 0);
-          })
-        }
-        .width('100%')
-        .height(58)
-
-        // 第四行：123 / 句号 / 空格（音形） / 逗号 / 回车
-        Row() {
-          Button() {
-            Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(this.skin.gnb)
-              Text(this.numeric ? 'ABC' : '123')
-                .fontSize(18)
-                .fontColor(this.skin.fg)
-                .fontFamily('HarmonyOS Sans')
-            }
-            .width('100%')
-            .height('100%')
-          }
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .borderRadius(24)
-          .layoutWeight(1.45)
-          .height(54)
-          .margin({ left: 3, right: 3 })
-          .onClick(() => {
-            this.numeric = !this.numeric;
-          })
-          Button() {
-            Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(this.skin.gnb)
-              Column() {
-                Text(this.chineseMode ? '?' : '=')
-                  .fontSize(10)
-                  .fontColor(this.skin.hintFg)
-                  .height(14)
-                Text(this.chineseMode ? '。' : '.')
-                  .fontSize(20)
-                  .fontColor(this.skin.fg)
-                  .fontFamily('HarmonyOS Sans')
-                  .height(26)
-              }
-              .justifyContent(FlexAlign.Center)
-            }
-            .width('100%')
-            .height('100%')
-          }
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .borderRadius(24)
-          .layoutWeight(1.2)
-          .height(54)
-          .margin({ left: 2, right: 2 })
-          .onClick(() => {
-            this.onSymbol(this.chineseMode ? '。' : '.');
-          })
-          Button() {
-            Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(this.skin.kgb)
-              Row() {
-                Blank()
-                Text('音形')
-                  .fontSize(13)
-                  .fontColor(this.skin.hintFg)
-                  .margin({ right: 16 })
+            ForEach(this.letterRows[2], (ch: string, colIdx: number) => {
+              this.letterKey(ch, this.topKeyLabel(ch, 2, colIdx), colIdx)
+            }, (ch: string) => 'r3_' + ch)
+            Button() {
+              Stack({ alignContent: Alignment.Center }) {
+                this.keyCap(this.skin.gnb)
+                Image(this.skin.tbHs)
+                  .width(28)
+                  .height(28)
+                  .objectFit(ImageFit.Contain)
               }
               .width('100%')
-              .alignItems(VerticalAlign.Center)
+              .height('100%')
             }
-            .width('100%')
-            .height('100%')
+            .padding(0)
+            .backgroundColor(Color.Transparent)
+            .layoutWeight(14)
+            .height(54)
+            .onClick(() => {
+              WindCoreBridge.getInstance().press(2, 0, 0, 0);
+            })
           }
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .borderRadius(24)
-          .layoutWeight(4.2)
+          .width('100%')
           .height(54)
-          .margin({ left: 2, right: 2 })
-          .onClick(() => {
-            WindCoreBridge.getInstance().press(1, 0, 0, 0);
-          })
-          Button() {
-            Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(this.skin.gnb)
-              Column() {
-                Text(this.chineseMode ? '=' : '?')
-                  .fontSize(10)
-                  .fontColor(this.skin.hintFg)
-                  .height(14)
-                Text(this.chineseMode ? '，' : ',')
-                  .fontSize(20)
+
+          // 第四行：123 14% / 句号 14% / 空格 44% / 逗号 14% / 回车 14%
+          Row() {
+            Button() {
+              Stack({ alignContent: Alignment.Center }) {
+                this.keyCap(this.skin.gnb)
+                Text('123')
+                  .fontSize(18)
                   .fontColor(this.skin.fg)
                   .fontFamily('HarmonyOS Sans')
-                  .height(26)
               }
-              .justifyContent(FlexAlign.Center)
+              .width('100%')
+              .height('100%')
             }
-            .width('100%')
-            .height('100%')
-          }
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .borderRadius(24)
-          .layoutWeight(1.2)
-          .height(54)
-          .margin({ left: 2, right: 2 })
-          .onClick(() => {
-            this.onSymbol(this.chineseMode ? '，' : ',');
-          })
-          Button() {
-            Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(this.skin.hcb)
-              Image(this.skin.tbHc)
-                .width(28)
-                .height(28)
-                .objectFit(ImageFit.Contain)
+            .padding(0)
+            .backgroundColor(Color.Transparent)
+            .layoutWeight(14)
+            .height(54)
+            .onClick(() => {
+              this.numeric = true;
+            })
+            Button() {
+              Stack({ alignContent: Alignment.Center }) {
+                this.keyCap(this.skin.gnb)
+                Column() {
+                  Text(this.chineseMode ? '?' : '=')
+                    .fontSize(10)
+                    .fontColor(this.skin.hintFg)
+                    .height(14)
+                  Text(this.chineseMode ? '。' : '.')
+                    .fontSize(20)
+                    .fontColor(this.skin.fg)
+                    .fontFamily('HarmonyOS Sans')
+                    .height(26)
+                }
+                .justifyContent(FlexAlign.Center)
+              }
+              .width('100%')
+              .height('100%')
             }
-            .width('100%')
-            .height('100%')
+            .padding(0)
+            .backgroundColor(Color.Transparent)
+            .layoutWeight(14)
+            .height(54)
+            .onClick(() => {
+              this.onSymbol(this.chineseMode ? '。' : '.');
+            })
+            Button() {
+              Stack({ alignContent: Alignment.Center }) {
+                this.keyCap(this.skin.kgb)
+                Stack({ alignContent: Alignment.TopEnd }) {
+                  Text(this.chineseMode ? '中文' : 'En')
+                    .fontSize(13)
+                    .fontColor(this.skin.hintFg)
+                    .fontFamily('HarmonyOS Sans')
+                    .margin({ top: 6, right: 12 })
+                }
+                .width('100%')
+                .height('100%')
+              }
+              .width('100%')
+              .height('100%')
+            }
+            .padding(0)
+            .backgroundColor(Color.Transparent)
+            .layoutWeight(44)
+            .height(54)
+            .onClick(() => {
+              WindCoreBridge.getInstance().press(1, 0, 0, 0);
+            })
+            Button() {
+              Stack({ alignContent: Alignment.Center }) {
+                this.keyCap(this.skin.gnb)
+                Column() {
+                  Text(this.chineseMode ? '=' : '?')
+                    .fontSize(10)
+                    .fontColor(this.skin.hintFg)
+                    .height(14)
+                  Text(this.chineseMode ? '，' : ',')
+                    .fontSize(20)
+                    .fontColor(this.skin.fg)
+                    .fontFamily('HarmonyOS Sans')
+                    .height(26)
+                }
+                .justifyContent(FlexAlign.Center)
+              }
+              .width('100%')
+              .height('100%')
+            }
+            .padding(0)
+            .backgroundColor(Color.Transparent)
+            .layoutWeight(14)
+            .height(54)
+            .onClick(() => {
+              this.onSymbol(this.chineseMode ? '，' : ',');
+            })
+            Button() {
+              Stack({ alignContent: Alignment.Center }) {
+                this.keyCap(this.skin.hcb)
+                Image(this.skin.tbHc)
+                  .width(28)
+                  .height(28)
+                  .objectFit(ImageFit.Contain)
+              }
+              .width('100%')
+              .height('100%')
+            }
+            .padding(0)
+            .backgroundColor(Color.Transparent)
+            .layoutWeight(14)
+            .height(54)
+            .onClick(() => {
+              WindCoreBridge.getInstance().press(3, 0, 0, 0);
+            })
           }
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .borderRadius(24)
-          .layoutWeight(1.45)
+          .width('100%')
           .height(54)
-          .margin({ left: 3, right: 3 })
-          .onClick(() => {
-            WindCoreBridge.getInstance().press(3, 0, 0, 0);
-          })
         }
-        .width('100%')
-        .height(58)
       }
       .width('100%')
       .backgroundColor(this.skin.keyRegionBg)
 
-      // 底部功能栏 + 系统手势条安全留白：手机端隐藏（面板高度同步 372→314vp）
+      // 平板 / 2in1 底部功能栏 + 系统手势条留白：手机端隐藏（系统底栏已存在）
       if (!this.isPhone) {
         Column() {
           Row() {
@@ -557,15 +665,22 @@ struct KeyboardPanel {
               .fontSize(22)
               .fontColor(this.skin.candidateFg)
               .margin({ left: 28 })
+              .onClick(() => {
+                this.switchIme();
+              })
             Blank()
             Text('音形')
               .fontSize(13)
               .fontColor(this.skin.candidateFg)
               .margin({ right: 12 })
-            Text('⚙')
-              .fontSize(22)
-              .fontColor(this.skin.candidateFg)
+            Image(this.skin.vtHide)
+              .height(28)
+              .width(38)
+              .objectFit(ImageFit.Contain)
               .margin({ right: 28 })
+              .onClick(() => {
+                this.hideKeyboard();
+              })
           }
           .width('100%')
           .height(40)

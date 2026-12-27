@@ -23,6 +23,7 @@ export interface FlypyFrame {
 export interface FlypyCandidateItem {
   text: string;
   index: number;
+  comment: string;
 }
 
 interface CoreEvent {
@@ -313,12 +314,13 @@ export class WindCoreBridge {
       const win = JSON.parse(nativeBridge.candidates(this.core, 0, 32)) as CandidateWindow;
       const items: FlypyCandidateItem[] = [];
       for (let i = 0; i < win.items.length; i++) {
-        items.push({ text: win.items[i], index: win.offset + i });
+        const comment = i < win.comments.length ? win.comments[i] : '';
+        items.push({ text: win.items[i], index: win.offset + i, comment: comment });
       }
       AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', items);
       const top: string[] = [];
       for (let i = 0; i < items.length && i < 3; i++) {
-        top.push(items[i].text);
+        top.push(items[i].text + (items[i].comment.length > 0 ? '(' + items[i].comment + ')' : ''));
       }
       console.info(`[FlyPY] candidates total=${win.total} top=[${top.join(',')}]`);
     } catch (err) {

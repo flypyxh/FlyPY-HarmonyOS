@@ -449,7 +449,9 @@ pub unsafe extern "C" fn wind_harmony_candidates(
 ) -> *mut c_char {
     let result = catch_unwind(AssertUnwindSafe(|| {
         match core_from_handle(handle) {
-            Some(core) => to_c_json(CandidateWindow::from(core.candidates(offset as usize, limit as usize))),
+            Some(core) => to_c_json(CandidateWindow::from(
+                core.candidates_with_comments(offset as usize, limit as usize),
+            )),
             None => error_json("null core handle".to_string()),
         }
     }));
