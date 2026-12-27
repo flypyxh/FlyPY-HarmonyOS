@@ -113,11 +113,15 @@ export class WindCoreBridge {
     ];
     console.info(`[FlyPY] ensureBundledData start filesDir=${filesDir}`);
     this.ensureDir(filesDir);
+    this.ensureDir(filesDir + '/data');
+    this.ensureDir(filesDir + '/data/schemas');
     this.ensureDir(filesDir + '/data/schemas/flypy');
+    console.info('[FlyPY] ensureDir done');
     let refreshed = 0;
     for (let i = 0; i < files.length; i++) {
       const rel = files[i];
-      const bytes = await context.resourceManager.getRawFileContent(rel);
+      console.info(`[FlyPY] read rawfile ${rel}`);
+      const bytes = await this.readRawFile(context, rel);
       // 复制为恰好 byteLength 的新缓冲，避免把 Uint8Array 底层多余字节写进配置文件。
       const exact = new Uint8Array(bytes);
       const buf = exact.buffer as ArrayBuffer;
@@ -129,6 +133,7 @@ export class WindCoreBridge {
         need = true;
       }
       if (need) {
+        console.info(`[FlyPY] write dst=${dst} size=${buf.byteLength}`);
         const fo = fileIo.openSync(dst,
           fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
         try {
@@ -151,10 +156,35 @@ export class WindCoreBridge {
     console.info(`[FlyPY] bundled data ready (${files.length} files, refreshed ${refreshed})`);
   }
 
+  private async readRawFile(context: Context, rel: string): Promise<Uint8Array> {
+    const paths: string[] = [rel, 'resources/rawfile/' + rel];
+    let lastErr: string = 'none';
+    for (let i = 0; i < paths.length; i++) {
+      const p = paths[i];
+      try {
+        const data = await context.resourceManager.getRawFileContent(p);
+        console.info(`[FlyPY] rawfile ok path=${p} len=${data.length}`);
+        return data;
+      } catch (err) {
+        lastErr = `${p}: ${JSON.stringify(err)}`;
+        console.error(`[FlyPY] rawfile fail ${lastErr}`);
+      }
+    }
+    try {
+      const data = await context.getApplicationContext().resourceManager.getRawFileContent(rel);
+      console.info(`[FlyPY] rawfile appContext ok len=${data.length}`);
+      return data;
+    } catch (err) {
+      console.error(`[FlyPY] rawfile appContext fail: ${JSON.stringify(err)}`);
+    }
+    throw new Error(`rawfile missing ${lastErr}`);
+  }
+
   private ensureDir(path: string): void {
     try {
       fileIo.accessSync(path);
     } catch (_err) {
+      console.info(`[FlyPY] mkdir ${path}`);
       fileIo.mkdirSync(path, true);
     }
   }
