@@ -83,6 +83,18 @@ jobs:
             "$NM" -D "$so" | grep ' T wind_harmony_press'
           done
 
+      - name: Bundle minimal data files into rawfile
+        working-directory: FlyPY-HarmonyOS
+        run: |
+          set -euo pipefail
+          RAW=entry/src/main/resources/rawfile/data
+          mkdir -p "$RAW/schemas/flypy"
+          cp ../WindInput/data/config.toml "$RAW/config.toml"
+          cp ../WindInput/data/schemas/flypy.schema.toml "$RAW/schemas/flypy.schema.toml"
+          cp ../WindInput/data/schemas/flypy/00_xh.wdat "$RAW/schemas/flypy/00_xh.wdat"
+          cp ../WindInput/data/schemas/flypy/11_fl.dict.yaml "$RAW/schemas/flypy/11_fl.dict.yaml"
+          find entry/src/main/resources/rawfile -type f -exec ls -lh {} \;
+
       - name: Build unsigned HAP (ArkTS + Node-API link check)
         working-directory: FlyPY-HarmonyOS
         run: hvigorw --mode module -p product=default -p buildMode=debug assembleHap --no-daemon --accept-license

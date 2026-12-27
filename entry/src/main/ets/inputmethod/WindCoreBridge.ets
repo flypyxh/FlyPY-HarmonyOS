@@ -7,6 +7,8 @@ import nativeBridge, {
   EditOp
 } from 'libwind_harmony_napi.so';
 import { inputMethodEngine } from '@kit.IMEKit';
+import { Context } from '@kit.AbilityKit';
+import { fileIo } from '@kit.CoreFileKit';
 
 export interface FlypyFrame {
   preedit: string;
@@ -45,30 +47,100 @@ export class WindCoreBridge {
   private static readonly INSTANCE: WindCoreBridge = new WindCoreBridge();
   private core?: HarmonyCore;
   private client?: inputMethodEngine.InputClient;
+  private pendingClient?: inputMethodEngine.InputClient;
+  private initializing: boolean = false;
 
   static getInstance(): WindCoreBridge {
     return WindCoreBridge.INSTANCE;
   }
 
-  init(filesDir: string, cacheDir: string): void {
-    if (this.core !== undefined) {
+  init(filesDir: string, cacheDir: string, context?: Context): void {
+    if (this.core !== undefined || this.initializing) {
       return;
     }
+    this.initializing = true;
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
-    this.core = nativeBridge.createCore(
-      filesDir + '/data',
-      filesDir + '/user',
-      cacheDir,
-      'flypy',
-      (json: string): void => {
-        this.onEvent(json);
+    const startCore = (): void => {
+      this.core = nativeBridge.createCore(
+        filesDir + '/data',
+        filesDir + '/user',
+        cacheDir,
+        'flypy',
+        (json: string): void => {
+          this.onEvent(json);
+        }
+      );
+      this.initializing = false;
+      if (this.pendingClient !== undefined) {
+        const pending = this.pendingClient;
+        this.pendingClient = undefined;
+        this.bindInputClient(pending);
       }
-    );
+    };
+    if (context === undefined) {
+      startCore();
+      return;
+    }
+    this.ensureBundledData(filesDir, context)
+      .then((): void => { startCore(); })
+      .catch((err: Object): void => {
+        console.error(`[FlyPY] ensureBundledData failed: ${JSON.stringify(err)}`);
+        startCore();
+      });
+  }
+
+  /** 首次安装时把随包最小数据（含主码表与 fl 词库）释放到应用沙箱 data 目录。 */
+  private async ensureBundledData(filesDir: string, context: Context): Promise<void> {
+    const marker = filesDir + '/data/.bundled_v1';
+    try {
+      fileIo.accessSync(marker);
+      return;
+    } catch (_err) {
+      // 尚未释放
+    }
+    const files: string[] = [
+      'data/config.toml',
+      'data/schemas/flypy.schema.toml',
+      'data/schemas/flypy/00_xh.wdat',
+      'data/schemas/flypy/11_fl.dict.yaml'
+    ];
+    this.ensureDir(filesDir + '/data');
+    this.ensureDir(filesDir + '/data/schemas');
+    this.ensureDir(filesDir + '/data/schemas/flypy');
+    for (let i = 0; i < files.length; i++) {
+      const rel = files[i];
+      const bytes = await context.resourceManager.getRawFileContent(rel);
+      const dst = filesDir + '/' + rel;
+      const fo = fileIo.openSync(dst,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+      try {
+        fileIo.writeSync(fo.fd, bytes.buffer as ArrayBuffer);
+      } finally {
+        fileIo.closeSync(fo.fd);
+      }
+    }
+    const mf = fileIo.openSync(marker,
+      fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+    try {
+      fileIo.writeSync(mf.fd, new Uint8Array([1]).buffer as ArrayBuffer);
+    } finally {
+      fileIo.closeSync(mf.fd);
+    }
+    console.info(`[FlyPY] bundled data extracted (${files.length} files)`);
+  }
+
+  private ensureDir(path: string): void {
+    try {
+      fileIo.accessSync(path);
+    } catch (_err) {
+      fileIo.mkdirSync(path);
+    }
   }
 
   bindInputClient(client: inputMethodEngine.InputClient): void {
     if (this.core === undefined) {
+      this.pendingClient = client;
       return;
     }
     this.client = client;
@@ -85,6 +157,7 @@ export class WindCoreBridge {
       nativeBridge.focusLost(this.core);
     }
     this.client = undefined;
+    this.pendingClient = undefined;
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
   }

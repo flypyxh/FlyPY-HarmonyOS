@@ -10,7 +10,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
 
   onCreate(want: Want): void {
     const bridge = WindCoreBridge.getInstance();
-    bridge.init(this.context.filesDir, this.context.cacheDir);
+    bridge.init(this.context.filesDir, this.context.cacheDir, this.context);
     console.info(`[FlyPY] IME onCreate, native=${bridge.version()}`);
 
     this.imeAbility = inputMethodEngine.getInputMethodAbility();
