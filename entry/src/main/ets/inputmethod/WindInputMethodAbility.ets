@@ -1,6 +1,7 @@
 import Want from '@ohos.app.ability.Want';
 import { InputMethodExtensionAbility, inputMethodEngine } from '@kit.IMEKit';
 import { Action, KeyEvent } from '@kit.InputKit';
+import { display } from '@kit.ArkUI';
 import { WindCoreBridge } from './WindCoreBridge';
 
 export default class WindInputMethodAbility extends InputMethodExtensionAbility {
@@ -9,9 +10,10 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   private panel?: inputMethodEngine.Panel;
 
   onCreate(want: Want): void {
+    console.warn('[FlyPY] IME onCreate enter');
     const bridge = WindCoreBridge.getInstance();
     bridge.init(this.context.filesDir, this.context.cacheDir, this.context);
-    console.info(`[FlyPY] IME onCreate, native=${bridge.version()}`);
+    console.warn(`[FlyPY] IME onCreate, native=${bridge.version()}`);
 
     this.imeAbility = inputMethodEngine.getInputMethodAbility();
     this.keyboardDelegate = inputMethodEngine.getKeyboardDelegate();
@@ -26,12 +28,17 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
       return;
     }
     try {
+      const disp = display.getDefaultDisplaySync();
+      const keyHeight = Math.round(disp.height * 0.32);
+      console.warn(`[FlyPY] createPanel start, ${disp.width}x${disp.height}, keyHeight=${keyHeight}`);
       const panel = await this.imeAbility.createPanel(this.context, {
         type: inputMethodEngine.PanelType.SOFT_KEYBOARD,
         flag: inputMethodEngine.PanelFlag.FLG_FIXED
       });
+      await panel.resize(disp.width, keyHeight);
       this.panel = panel;
       await panel.setUiContent('pages/KeyboardPanel');
+      console.warn('[FlyPY] createPanel ready');
     } catch (err) {
       console.error(`[FlyPY] createPanel failed: ${JSON.stringify(err)}`);
     }
