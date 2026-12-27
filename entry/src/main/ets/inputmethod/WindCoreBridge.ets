@@ -49,6 +49,7 @@ export class WindCoreBridge {
   private client?: inputMethodEngine.InputClient;
   private pendingClient?: inputMethodEngine.InputClient;
   private initializing: boolean = false;
+  private previewActive: boolean = false;
 
   static getInstance(): WindCoreBridge {
     return WindCoreBridge.INSTANCE;
@@ -110,9 +111,13 @@ export class WindCoreBridge {
       'data/schemas/flypy/00_xh.wdat',
       'data/schemas/flypy/11_fl.dict.yaml'
     ];
-    this.ensureDir(filesDir + '/data');
-    this.ensureDir(filesDir + '/data/schemas');
-    this.ensureDir(filesDir + '/data/schemas/flypy');
+    console.info(`[FlyPY] ensureBundledData start filesDir=${filesDir}`);
+    try {
+      this.ensureDir(filesDir + '/data/schemas/flypy');
+    } catch (err) {
+      console.error(`[FlyPY] ensureDir failed: ${JSON.stringify(err)}`);
+      throw err;
+    }
     let refreshed = 0;
     for (let i = 0; i < files.length; i++) {
       const rel = files[i];
@@ -154,7 +159,7 @@ export class WindCoreBridge {
     try {
       fileIo.accessSync(path);
     } catch (_err) {
-      fileIo.mkdirSync(path);
+      fileIo.mkdirSync(path, { recursive: true });
     }
   }
 
@@ -176,10 +181,27 @@ export class WindCoreBridge {
     if (this.core !== undefined) {
       nativeBridge.focusLost(this.core);
     }
+    this.clearPreview();
     this.client = undefined;
     this.pendingClient = undefined;
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+  }
+
+  /** 清除鸿蒙预上屏区域，避免拼音编码残留在编辑框中。 */
+  private clearPreview(): void {
+    if (!this.previewActive || this.client === undefined) {
+      return;
+    }
+    this.previewActive = false;
+    try {
+      this.client.setPreviewText('', { start: -1, end: -1 })
+        .catch((err: Object): void => {
+          console.error(`[FlyPY] clearPreview failed: ${JSON.stringify(err)}`);
+        });
+    } catch (err) {
+      console.error(`[FlyPY] clearPreview threw: ${JSON.stringify(err)}`);
+    }
   }
 
   private onEvent(json: string): void {
@@ -264,16 +286,21 @@ export class WindCoreBridge {
       if (ch === 0) {
         return;
       }
+      this.clearPreview();
       let text: string = String.fromCodePoint(ch);
       if (shifted !== 0 && text.length === 1) {
         text = text.toUpperCase();
       }
       client.insertText(text);
     } else if (kind === 1) {
+      this.clearPreview();
       client.insertText(' ');
     } else if (kind === 2) {
+      this.clearPreview();
       client.deleteBackward(1);
+      console.info('[FlyPY] passthrough deleteBackward(1) sent');
     } else if (kind === 3) {
+      this.clearPreview();
       client.insertText('\n');
     }
   }
@@ -285,18 +312,27 @@ export class WindCoreBridge {
     }
     switch (op.kind) {
       case 0: // Commit
+        this.clearPreview();
         client.insertText(op.text);
         break;
       case 1: // SetComposition
+        if (op.text.length === 0) {
+          this.clearPreview();
+          break;
+        }
         client.setPreviewText(op.text, { start: -1, end: -1 })
+          .then((): void => { this.previewActive = true; })
           .catch((err: Object): void => {
             console.error(`[FlyPY] setPreviewText failed: ${JSON.stringify(err)}`);
           });
         break;
       case 2: // DeleteBackward
+        this.clearPreview();
         client.deleteBackward(op.count);
+        console.info(`[FlyPY] deleteBackward(${op.count}) sent`);
         break;
       case 3: // ReplaceBackward
+        this.clearPreview();
         client.deleteBackward(op.count);
         client.insertText(op.text);
         break;
