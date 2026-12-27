@@ -135,11 +135,23 @@ napi_value CreateCore(napi_env env, napi_callback_info info) {
     if (argc >= 5) {
         napi_valuetype type = napi_undefined;
         if (napi_typeof(env, argv[4], &type) == napi_ok && type == napi_function) {
-            if (napi_create_threadsafe_function(env, argv[4], nullptr, nullptr,
-                                                0, 1, nullptr, nullptr, nullptr,
-                                                CallJsEvent, &holder->tsfn) != napi_ok) {
+            napi_value resource_name = nullptr;
+            if (napi_create_string_utf8(env, "wind_harmony_core", NAPI_AUTO_LENGTH,
+                                        &resource_name) != napi_ok ||
+                resource_name == nullptr) {
                 delete holder;
-                return ReturnString(env, "{\"error\":\"create threadsafe function failed\"}");
+                return ReturnString(env, "{\"error\":\"create resource name failed\"}");
+            }
+            // OHOS 的 napi_create_threadsafe_function 要求 async_resource_name 为有效 string，
+            // 传 nullptr 会直接返回 napi_invalid_arg，导致核心无法创建。
+            napi_status tsfn_status = napi_create_threadsafe_function(
+                env, argv[4], nullptr, resource_name, 0, 1, nullptr, nullptr, nullptr,
+                CallJsEvent, &holder->tsfn);
+            if (tsfn_status != napi_ok) {
+                delete holder;
+                return ReturnString(env,
+                    "{\"error\":\"create threadsafe function failed\",\"status\":" +
+                    std::to_string(static_cast<int>(tsfn_status)) + "}");
             }
         }
     }
