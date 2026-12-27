@@ -2,7 +2,7 @@
 
 以 **独立仓** 形态复用 `flypyxh/WindInput` 主仓的 `wind-mobile` 门面与 Rust 核心（引擎、词库、配置、方案），不重写核心、不影响 Windows 主线。
 
-## 已定口径（2026-12-27 鹤大拍板）
+## 已定口径（2026-12-27 大鹤拍板）
 
 - 仓库：`flypyxh/WindInput-HarmonyOS`（路线 2，独立仓；与 `WindInputAndroid` 并列，依靠 path 依赖指向主仓）。
 - 首版形态：**手机 + 平板**（`InputMethodExtensionAbility` / 软键盘 Panel）；2in1/PC 浮动候选窗（`wind-mobile` 的 `candidate-window` feature）留到第二阶段。
