@@ -264,7 +264,7 @@ struct KeyboardPanel {
                   this.shiftOn = false;
                   WindCoreBridge.getInstance().selectCandidate(item.index);
                 })
-            }, (item: FlypyCandidateItem) => item.index.toString())
+            }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text)
           }
         }
         .scrollable(ScrollDirection.Horizontal)
