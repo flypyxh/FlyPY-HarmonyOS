@@ -140,7 +140,9 @@ export class WindCoreBridge {
     }
     try {
       const result = JSON.parse(json) as KeyResult;
-      for (const op of result.ops) {
+      const ops: EditOp[] = result.ops;
+      for (let i = 0; i < ops.length; i++) {
+        const op: EditOp = ops[i];
         this.applyOp(op);
       }
     } catch (err) {
@@ -158,7 +160,7 @@ export class WindCoreBridge {
         client.insertText(op.text);
         break;
       case 1: // SetComposition
-        client.setPreviewText(op.text);
+        client.setPreviewText(op.text, { start: -1, end: -1 });
         break;
       case 2: // DeleteBackward
         client.deleteBackward(op.count);
