@@ -1,4 +1,4 @@
-# WindInput-HarmonyOS · 小鹤清风鸿蒙原生版
+# WindInput-HarmonyOS · 小鹤音形鸿蒙原生版
 
 以 **独立仓** 形态复用 `flypyxh/WindInput` 主仓的 `wind-mobile` 门面与 Rust 核心（引擎、词库、配置、方案），不重写核心、不影响 Windows 主线。
 
