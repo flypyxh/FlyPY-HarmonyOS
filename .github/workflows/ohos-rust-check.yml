@@ -103,8 +103,10 @@ jobs:
           ls -l "$SIGN_DIR"
           UNSIGNED=$(find entry/build -name 'entry-default-unsigned.hap' | head -1)
           test -n "$UNSIGNED"
-          SIGN_TOOL="$OHOS_NDK_HOME/toolchains/lib/hap-sign-tool.jar"
-          test -f "$SIGN_TOOL"
+          SIGN_TOOL=$(find "$OHOS_NDK_HOME" -name 'hap-sign-tool.jar' 2>/dev/null | head -1)
+          if [ -z "$SIGN_TOOL" ]; then SIGN_TOOL=$(find "$HOS_SDK_HOME" -name 'hap-sign-tool.jar' 2>/dev/null | head -1); fi
+          test -n "$SIGN_TOOL"
+          echo "SIGN_TOOL=$SIGN_TOOL"
           java -jar "$SIGN_TOOL" sign-app \
             -keyAlias "$KEY_ALIAS" \
             -signAlg "SHA256withECDSA" \
@@ -119,7 +121,6 @@ jobs:
           ls -lh "$SIGN_DIR/entry-default-signed.hap"
 
       - name: Upload signed HAP
-        working-directory: WindInput-HarmonyOS
         uses: actions/upload-artifact@v4
         with:
           name: windinput-harmony-signed-hap
