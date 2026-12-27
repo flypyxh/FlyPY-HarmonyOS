@@ -50,3 +50,26 @@ jobs:
       - name: cargo check (x86_64-unknown-linux-ohos)
         working-directory: WindInput-HarmonyOS
         run: cargo check --target x86_64-unknown-linux-ohos -p wind-harmony
+
+      - name: cargo test (host, C ABI projection)
+        working-directory: WindInput-HarmonyOS
+        run: cargo test -p wind-harmony
+
+      - name: cargo build cdylib (aarch64-unknown-linux-ohos)
+        working-directory: WindInput-HarmonyOS
+        run: cargo build --target aarch64-unknown-linux-ohos -p wind-harmony
+
+      - name: cargo build cdylib (x86_64-unknown-linux-ohos)
+        working-directory: WindInput-HarmonyOS
+        run: cargo build --target x86_64-unknown-linux-ohos -p wind-harmony
+
+      - name: Verify exported C ABI symbols
+        working-directory: WindInput-HarmonyOS
+        run: |
+          NM="$OHOS_NDK_HOME/native/llvm/bin/llvm-nm"
+          for t in aarch64-unknown-linux-ohos x86_64-unknown-linux-ohos; do
+            so="target/$t/debug/libwind_harmony.so"
+            test -f "$so"
+            "$NM" -D "$so" | grep ' T wind_harmony_create'
+            "$NM" -D "$so" | grep ' T wind_harmony_press'
+          done
