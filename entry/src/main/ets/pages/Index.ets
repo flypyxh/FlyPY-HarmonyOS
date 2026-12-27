@@ -4,7 +4,7 @@ struct Index {
   build() {
     Row() {
       Column() {
-        Text('小鹤清风 · 鸿蒙版')
+        Text('小鹤音形 · 鸿蒙版')
           .fontSize(22)
           .fontWeight(FontWeight.Bold)
         Text('手机 / 平板骨架 · 首版不含同步')
