@@ -93,6 +93,16 @@ jobs:
           cp ../WindInput/data/schemas/flypy.schema.toml "$RAW/schemas/flypy.schema.toml"
           cp ../WindInput/data/schemas/flypy/00_xh.wdat "$RAW/schemas/flypy/00_xh.wdat"
           cp ../WindInput/data/schemas/flypy/11_fl.dict.yaml "$RAW/schemas/flypy/11_fl.dict.yaml"
+          # 移动端默认关闭联想（保留 Windows 端配置不动）
+          python3 - <<'PYEOF'
+import re
+p = "$RAW/config.toml"
+s = open(p, encoding="utf-8").read()
+s, n = re.subn(r'(\[mobile\.association\]\r?\nkind\s*=\s*)"smart"', r'\1"off"', s, count=1)
+assert n == 1, "mobile.association kind not found"
+open(p, "w", encoding="utf-8").write(s)
+print("mobile.association -> off")
+PYEOF
           find entry/src/main/resources/rawfile -type f -exec ls -lh {} \;
 
       - name: Build unsigned HAP (ArkTS + Node-API link check)

@@ -62,6 +62,7 @@ export class WindCoreBridge {
     this.initializing = true;
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+    AppStorage.setOrCreate<boolean>('flypy_chinese', true);
     const startCore = (): void => {
       const created = nativeBridge.createCore(
         filesDir + '/data',
@@ -259,6 +260,7 @@ export class WindCoreBridge {
         AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
       } else if (env.type === 'status') {
         const status = env.data as InputStatus;
+        AppStorage.setOrCreate<boolean>('flypy_chinese', status.chinese_mode);
         console.info(`[FlyPY] status: icon=${status.icon_label} zh=${status.chinese_mode}`);
       } else if (env.type === 'toast') {
         const toast = env.data as ToastData;
@@ -317,6 +319,9 @@ export class WindCoreBridge {
     if (client === undefined) {
       return;
     }
+    // 英文直通态核心不会推 candidates 事件，主动清掉上一次中文编码残影。
+    AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
+    AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
     if (kind === 0 || kind === 4) {
       if (ch === 0) {
         return;
@@ -406,6 +411,23 @@ export class WindCoreBridge {
       return;
     }
     nativeBridge.runCommand(this.core, cmd);
+  }
+
+  /** 双向中英切换：English 切英文，SelectSchema:0 重选中文方案归位。 */
+  toggleChinese(): void {
+    const stored = AppStorage.get<boolean>('flypy_chinese');
+    const zh = stored === undefined ? true : stored;
+    if (zh) {
+      this.runCommand('English');
+      AppStorage.setOrCreate<boolean>('flypy_chinese', false);
+      AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
+      AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+      console.info('[FlyPY] toggle -> English');
+    } else {
+      this.runCommand('SelectSchema:0');
+      AppStorage.setOrCreate<boolean>('flypy_chinese', true);
+      console.info('[FlyPY] toggle -> Chinese');
+    }
   }
 
   version(): string {

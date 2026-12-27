@@ -29,8 +29,10 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     }
     try {
       const disp = display.getDefaultDisplaySync();
-      const keyHeight = Math.round(disp.height * 0.32);
-      console.warn(`[FlyPY] createPanel start, ${disp.width}x${disp.height}, keyHeight=${keyHeight}`);
+      // 372vp 覆盖：顶栏 40 + 候选 32 + 4 行键 232 + 底栏 40 + 系统手势条留白 18 + 余量 10。
+      const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
+      const keyHeight = Math.min(Math.round(372 * density), Math.round(disp.height * 0.55));
+      console.warn(`[FlyPY] createPanel start, ${disp.width}x${disp.height}, density=${density}, keyHeight=${keyHeight}`);
       const panel = await this.imeAbility.createPanel(this.context, {
         type: inputMethodEngine.PanelType.SOFT_KEYBOARD,
         flag: inputMethodEngine.PanelFlag.FLG_FIXED
