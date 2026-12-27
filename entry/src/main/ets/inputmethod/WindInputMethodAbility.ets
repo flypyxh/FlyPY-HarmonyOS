@@ -39,7 +39,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   }
 
   /** 深色皮肤跟随系统深浅色，不写死：0=DARK，1=LIGHT，-1=NOT_SET(按浅色处理)。 */
-  private applyColorMode(mode: ConfigurationConstant.ColorMode): void {
+  private applyColorMode(mode: ConfigurationConstant.ColorMode | undefined): void {
     const dark = mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     AppStorage.setOrCreate<boolean>('flypy_dark', dark);
     console.warn(`[FlyPY] colorMode=${mode} dark=${dark}`);

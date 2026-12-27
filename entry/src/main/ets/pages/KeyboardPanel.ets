@@ -139,6 +139,11 @@ struct KeyboardPanel {
 
   private readonly numThirdRow: string[] = ['-', '=', '/', ':', ';', '?', '!'];
 
+  /** 由 flypy_dark 派生当前日夜色板（读取 this.dark 以纳入 ArkUI 响应式依赖）。 */
+  private get skin(): SkinColors {
+    return this.dark ? NIGHT_SKIN : DAY_SKIN;
+  }
+
   aboutToAppear(): void {
     // Ability 通常已写入 flypy_dark；此处兜底避免 setUiContent 独立上下文漏读系统色。
     if (AppStorage.get<boolean>('flypy_dark') === undefined) {
@@ -215,13 +220,12 @@ struct KeyboardPanel {
   }
 
   build() {
-    const skin = this.dark ? NIGHT_SKIN : DAY_SKIN;
     Column() {
       // 顶部工具条：≡ / 中英 / 剪贴板 / 刷新 / 日夜 / 收起（淡然皮肤 vt_* 图标）
       Row() {
-        this.topIcon(skin.vtOpen, 44)
+        this.topIcon(this.skin.vtOpen, 44)
         Stack({ alignContent: Alignment.Center }) {
-          Image(this.chineseMode ? skin.vtCn : skin.vtEn)
+          Image(this.chineseMode ? this.skin.vtCn : this.skin.vtEn)
             .height(40)
             .width(52)
             .objectFit(ImageFit.Contain)
@@ -231,22 +235,22 @@ struct KeyboardPanel {
         .onClick(() => {
           WindCoreBridge.getInstance().toggleChinese();
         })
-        this.topIcon(skin.vtClip, 44)
-        this.topIcon(skin.vtUrf, 44)
-        this.topIcon(skin.vtDay, 44)
+        this.topIcon(this.skin.vtClip, 44)
+        this.topIcon(this.skin.vtUrf, 44)
+        this.topIcon(this.skin.vtDay, 44)
         Blank()
-        this.topIcon(skin.vtHide, 44)
+        this.topIcon(this.skin.vtHide, 44)
       }
       .width('100%')
       .height(40)
-      .backgroundColor(skin.statusBg)
+      .backgroundColor(this.skin.statusBg)
 
       // 编码 / 候选条
       Row() {
         if (this.frame.preedit.length > 0) {
           Text(this.frame.preedit)
             .fontSize(14)
-            .fontColor(skin.preeditFg)
+            .fontColor(this.skin.preeditFg)
             .margin({ left: 12, right: 6 })
         }
         Scroll() {
@@ -254,7 +258,7 @@ struct KeyboardPanel {
             ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
               Text(item.text)
                 .fontSize(18)
-                .fontColor(idx === 0 ? skin.firstCandidateFg : skin.candidateFg)
+                .fontColor(idx === 0 ? this.skin.firstCandidateFg : this.skin.candidateFg)
                 .padding({ left: 12, right: 12 })
                 .onClick(() => {
                   this.shiftOn = false;
@@ -268,17 +272,17 @@ struct KeyboardPanel {
         if (this.candidates.length === 0) {
           Text('小鹤音形')
             .fontSize(13)
-            .fontColor(skin.brandFg)
+            .fontColor(this.skin.brandFg)
             .margin({ right: 12 })
         }
         Text('v0.1.4')
           .fontSize(9)
-          .fontColor(skin.brandFg)
+          .fontColor(this.skin.brandFg)
           .margin({ right: 8 })
       }
       .width('100%')
       .height(32)
-      .backgroundColor(skin.candidateBg)
+      .backgroundColor(this.skin.candidateBg)
 
       // 主字母区 / 数字符号区
       Column() {
@@ -290,16 +294,16 @@ struct KeyboardPanel {
             ForEach(row, (ch: string, colIdx: number) => {
               Button() {
                 Stack({ alignContent: Alignment.Center }) {
-                  this.keyCap(skin.bdb)
+                  this.keyCap(this.skin.bdb)
                   Column() {
                     Text(this.topKeyLabel(ch, rowIdx, colIdx))
                       .fontSize(10)
-                      .fontColor(skin.hintFg)
+                      .fontColor(this.skin.hintFg)
                       .fontFamily('HarmonyOS Sans')
                       .height(14)
                     Text(this.numeric ? ch : this.visibleChar(ch))
                       .fontSize(21)
-                      .fontColor(skin.fg)
+                      .fontColor(this.skin.fg)
                       .fontFamily('HarmonyOS Sans')
                       .fontWeight(FontWeight.Medium)
                       .height(26)
@@ -336,8 +340,8 @@ struct KeyboardPanel {
         Row() {
           Button() {
             Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(skin.gnb)
-              Image(this.shiftOn ? skin.tbCaps : skin.tbDx)
+              this.keyCap(this.skin.gnb)
+              Image(this.shiftOn ? this.skin.tbCaps : this.skin.tbDx)
                 .width(28)
                 .height(28)
                 .objectFit(ImageFit.Contain)
@@ -357,16 +361,16 @@ struct KeyboardPanel {
           ForEach(this.numeric ? this.numThirdRow : this.letterRows[2], (ch: string, colIdx: number) => {
             Button() {
               Stack({ alignContent: Alignment.Center }) {
-                this.keyCap(skin.bdb)
+                this.keyCap(this.skin.bdb)
                 Column() {
                   Text(this.numeric ? '' : this.letterHints[2][colIdx])
                     .fontSize(10)
-                    .fontColor(skin.hintFg)
+                    .fontColor(this.skin.hintFg)
                     .fontFamily('HarmonyOS Sans')
                     .height(14)
                   Text(this.numeric ? ch : this.visibleChar(ch))
                     .fontSize(21)
-                    .fontColor(skin.fg)
+                    .fontColor(this.skin.fg)
                     .fontFamily('HarmonyOS Sans')
                     .fontWeight(FontWeight.Medium)
                     .height(26)
@@ -393,8 +397,8 @@ struct KeyboardPanel {
           }, (ch: string) => 'r3_' + ch)
           Button() {
             Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(skin.gnb)
-              Image(skin.tbHs)
+              this.keyCap(this.skin.gnb)
+              Image(this.skin.tbHs)
                 .width(28)
                 .height(28)
                 .objectFit(ImageFit.Contain)
@@ -419,10 +423,10 @@ struct KeyboardPanel {
         Row() {
           Button() {
             Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(skin.gnb)
+              this.keyCap(this.skin.gnb)
               Text(this.numeric ? 'ABC' : '123')
                 .fontSize(18)
-                .fontColor(skin.fg)
+                .fontColor(this.skin.fg)
                 .fontFamily('HarmonyOS Sans')
             }
             .width('100%')
@@ -439,15 +443,15 @@ struct KeyboardPanel {
           })
           Button() {
             Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(skin.gnb)
+              this.keyCap(this.skin.gnb)
               Column() {
                 Text(this.chineseMode ? '?' : '=')
                   .fontSize(10)
-                  .fontColor(skin.hintFg)
+                  .fontColor(this.skin.hintFg)
                   .height(14)
                 Text(this.chineseMode ? '。' : '.')
                   .fontSize(20)
-                  .fontColor(skin.fg)
+                  .fontColor(this.skin.fg)
                   .fontFamily('HarmonyOS Sans')
                   .height(26)
               }
@@ -467,12 +471,12 @@ struct KeyboardPanel {
           })
           Button() {
             Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(skin.kgb)
+              this.keyCap(this.skin.kgb)
               Row() {
                 Blank()
                 Text('音形')
                   .fontSize(13)
-                  .fontColor(skin.hintFg)
+                  .fontColor(this.skin.hintFg)
                   .margin({ right: 16 })
               }
               .width('100%')
@@ -492,15 +496,15 @@ struct KeyboardPanel {
           })
           Button() {
             Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(skin.gnb)
+              this.keyCap(this.skin.gnb)
               Column() {
                 Text(this.chineseMode ? '=' : '?')
                   .fontSize(10)
-                  .fontColor(skin.hintFg)
+                  .fontColor(this.skin.hintFg)
                   .height(14)
                 Text(this.chineseMode ? '，' : ',')
                   .fontSize(20)
-                  .fontColor(skin.fg)
+                  .fontColor(this.skin.fg)
                   .fontFamily('HarmonyOS Sans')
                   .height(26)
               }
@@ -520,8 +524,8 @@ struct KeyboardPanel {
           })
           Button() {
             Stack({ alignContent: Alignment.Center }) {
-              this.keyCap(skin.hcb)
-              Image(skin.tbHc)
+              this.keyCap(this.skin.hcb)
+              Image(this.skin.tbHc)
                 .width(28)
                 .height(28)
                 .objectFit(ImageFit.Contain)
@@ -543,7 +547,7 @@ struct KeyboardPanel {
         .height(58)
       }
       .width('100%')
-      .backgroundColor(skin.keyRegionBg)
+      .backgroundColor(this.skin.keyRegionBg)
 
       // 底部功能栏 + 系统手势条安全留白：手机端隐藏（面板高度同步 372→314vp）
       if (!this.isPhone) {
@@ -551,16 +555,16 @@ struct KeyboardPanel {
           Row() {
             Text('🌐')
               .fontSize(22)
-              .fontColor(skin.candidateFg)
+              .fontColor(this.skin.candidateFg)
               .margin({ left: 28 })
             Blank()
             Text('音形')
               .fontSize(13)
-              .fontColor(skin.candidateFg)
+              .fontColor(this.skin.candidateFg)
               .margin({ right: 12 })
             Text('⚙')
               .fontSize(22)
-              .fontColor(skin.candidateFg)
+              .fontColor(this.skin.candidateFg)
               .margin({ right: 28 })
           }
           .width('100%')
@@ -571,7 +575,7 @@ struct KeyboardPanel {
                 .width(110)
                 .height(4)
                 .borderRadius(2)
-                .backgroundColor(skin.gestureBar)
+                .backgroundColor(this.skin.gestureBar)
             }
             .justifyContent(FlexAlign.Center)
           }
@@ -580,10 +584,10 @@ struct KeyboardPanel {
           .justifyContent(FlexAlign.Center)
         }
         .width('100%')
-        .backgroundColor(skin.footerBg)
+        .backgroundColor(this.skin.footerBg)
       }
     }
     .width('100%')
-    .backgroundColor(skin.keyRegionBg)
+    .backgroundColor(this.skin.keyRegionBg)
   }
 }

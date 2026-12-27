@@ -155,7 +155,7 @@ export class WindCoreBridge {
     // 打印真实落盘清单与主码表文件头，核对其余词库是否齐全、wdat 是否为 WDAT/0x80000006。
     try {
       const dictDir = filesDir + '/data/schemas/flypy';
-      const names = fileIo.readdirSync(dictDir);
+      const names = fileIo.listFileSync(dictDir);
       console.info(`[FlyPY] dict landing files=${names.length} names=${names.join(',')}`);
       const wdat = dictDir + '/00_xh.wdat';
       const fo = fileIo.openSync(wdat, fileIo.OpenMode.READ_ONLY);
