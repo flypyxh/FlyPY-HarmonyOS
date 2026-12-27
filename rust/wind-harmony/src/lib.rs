@@ -306,13 +306,13 @@ static VERSION: &str = concat!("wind-harmony ", env!("CARGO_PKG_VERSION"));
 // 导出的 C ABI（全部 catch_unwind，不向 C 侧抛 panic）
 // ---------------------------------------------------------------------------
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_version() -> *const c_char {
     VERSION.as_ptr() as *const c_char
 }
 
 /// 释放由本库返回的 JSON 字符串。
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
         drop(CString::from_raw(ptr));
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn wind_harmony_free_string(ptr: *mut c_char) {
 /// - `local_root`: 本地目录（词库缓存与日志）
 /// - `fallback_schema`: 首装兜底方案 id
 /// - `cb` / `user_data`: 事件回调与透传指针；回调发生在核心泵线程，宿主须 post 到 UI 线程
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_create(
     data_dir: *const c_char,
     user_root: *const c_char,
@@ -351,7 +351,7 @@ pub unsafe extern "C" fn wind_harmony_create(
     result.unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_destroy(handle: *mut c_void) {
     if !handle.is_null() {
         drop(Box::from_raw(handle as *mut Arc<MobileCore>));
@@ -360,7 +360,7 @@ pub unsafe extern "C" fn wind_harmony_destroy(handle: *mut c_void) {
 
 /// 按下键：vk 为 wind-keys VK 码，modifiers 见 wind_host::Modifiers。
 /// 返回 KeyResult JSON。
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_key_down(
     handle: *mut c_void,
     vk: u32,
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn wind_harmony_key_down(
 
 /// 软键 / 物理键字符输入。`kind`: 0=Char 1=Space 2=Backspace 3=Enter 4=Keypad；
 /// `ch` 为 Unicode 标量值（仅 Char/Keypad 用，0 表示无）；`source`: 0=Touch 1=Physical。
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_press(
     handle: *mut c_void,
     kind: u32,
@@ -413,7 +413,7 @@ pub unsafe extern "C" fn wind_harmony_press(
     result.unwrap_or_else(|_| error_json("press panicked".to_string()))
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_set_preceding_text(handle: *mut c_void, text: *const c_char) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let (Some(core), Some(text)) = (core_from_handle(handle), cstr_to_string(text)) {
@@ -422,7 +422,7 @@ pub unsafe extern "C" fn wind_harmony_set_preceding_text(handle: *mut c_void, te
     }));
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_focus_gained(handle: *mut c_void) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Some(core) = core_from_handle(handle) {
@@ -431,7 +431,7 @@ pub unsafe extern "C" fn wind_harmony_focus_gained(handle: *mut c_void) {
     }));
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_focus_lost(handle: *mut c_void) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Some(core) = core_from_handle(handle) {
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn wind_harmony_focus_lost(handle: *mut c_void) {
 }
 
 /// 拉取候选窗口（`offset` / `limit` 为全量候选中的窗口）。纯读，不改状态。
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_candidates(
     handle: *mut c_void,
     offset: u32,
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn wind_harmony_candidates(
 }
 
 /// 按绝对下标选词，返回 KeyResult JSON。
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_select_candidate(
     handle: *mut c_void,
     index: u32,
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn wind_harmony_select_candidate(
 }
 
 /// 执行 MobileCommand 字符串；未知命令返回错误 JSON。
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_run_command(
     handle: *mut c_void,
     command: *const c_char,
@@ -496,7 +496,7 @@ pub unsafe extern "C" fn wind_harmony_run_command(
 }
 
 /// 四层合并后的配置快照（TOML 文本）。
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_config_snapshot(handle: *mut c_void) -> *mut c_char {
     let result = catch_unwind(AssertUnwindSafe(|| {
         match core_from_handle(handle) {
