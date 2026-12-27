@@ -52,6 +52,10 @@ struct KeyboardPanel {
         }
         .scrollable(ScrollDirection.Horizontal)
         .layoutWeight(1)
+        Text('v0.1.1')
+          .fontSize(10)
+          .fontColor('#9CA3AF')
+          .margin({ right: 6 })
       }
       .height(48)
       .width('100%')
@@ -61,16 +65,22 @@ struct KeyboardPanel {
       ForEach(this.rows, (row: string[], rowIdx: number) => {
         Row() {
           ForEach(row, (ch: string) => {
-            Button(ch)
-              .fontSize(20)
-              .fontColor('#FFFFFF')
-              .backgroundColor('#2563EB')
-              .layoutWeight(1)
-              .height(44)
-              .margin(2)
-              .onClick(() => {
-                this.onChar(ch);
-              })
+            Button() {
+              Text(ch)
+                .fontSize(22)
+                .fontColor('#FFFFFF')
+                .fontFamily('HarmonyOS Sans')
+                .fontWeight(FontWeight.Medium)
+                .textAlign(TextAlign.Center)
+            }
+            .padding(0)
+            .backgroundColor('#2563EB')
+            .layoutWeight(1)
+            .height(48)
+            .margin(2)
+            .onClick(() => {
+              this.onChar(ch);
+            })
           }, (ch: string) => ch)
         }
         .width('100%')

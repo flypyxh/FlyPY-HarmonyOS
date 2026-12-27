@@ -180,12 +180,21 @@ export class WindCoreBridge {
     throw new Error(`rawfile missing ${lastErr}`);
   }
 
+  /**
+   * 递归建目录并校验。注意 fileIo.accessSync 在目录缺失时可能只返回 false 而不抛异常，
+   * 因此不能靠它决定是否创建，否则后续 openSync 会直接 13900002(ENOENT)。
+   */
   private ensureDir(path: string): void {
     try {
-      fileIo.accessSync(path);
-    } catch (_err) {
-      console.info(`[FlyPY] mkdir ${path}`);
       fileIo.mkdirSync(path, true);
+    } catch (_err) {
+      // 目录已存在时忽略
+    }
+    try {
+      const st = fileIo.statSync(path);
+      console.info(`[FlyPY] dir ${path} isDir=${st.isDirectory()}`);
+    } catch (err) {
+      console.error(`[FlyPY] dir missing ${path}: ${JSON.stringify(err)}`);
     }
   }
 
@@ -323,8 +332,8 @@ export class WindCoreBridge {
       client.insertText(' ');
     } else if (kind === 2) {
       this.clearPreview();
-      client.deleteBackward(1);
-      console.info('[FlyPY] passthrough deleteBackward(1) sent');
+      client.deleteForward(1);
+      console.info('[FlyPY] passthrough deleteForward(1) sent');
     } else if (kind === 3) {
       this.clearPreview();
       client.insertText('\n');
@@ -352,14 +361,14 @@ export class WindCoreBridge {
             console.error(`[FlyPY] setPreviewText failed: ${JSON.stringify(err)}`);
           });
         break;
-      case 2: // DeleteBackward
+      case 2: // DeleteBackward：鸿蒙 InputClient.deleteForward 才是删除光标前文本（退格）
         this.clearPreview();
-        client.deleteBackward(op.count);
-        console.info(`[FlyPY] deleteBackward(${op.count}) sent`);
+        client.deleteForward(op.count);
+        console.info(`[FlyPY] deleteForward(${op.count}) sent`);
         break;
       case 3: // ReplaceBackward
         this.clearPreview();
-        client.deleteBackward(op.count);
+        client.deleteForward(op.count);
         client.insertText(op.text);
         break;
       case 4: { // MoveCursor
