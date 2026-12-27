@@ -114,7 +114,8 @@ struct KeyboardPanel {
   @StorageLink('flypy_frame') frame: FlypyFrame = EMPTY_FRAME;
   @StorageLink('flypy_candidates') candidates: FlypyCandidateItem[] = [];
   @StorageLink('flypy_chinese') chineseMode: boolean = true;
-  @StorageProp('flypy_dark') dark: boolean = false;
+  @StorageProp('flypy_dark') @Watch('onDarkChange') dark: boolean = false;
+  @State private skin: SkinColors = DAY_SKIN;
   @State private shiftOn: boolean = false;
   @State private numeric: boolean = false;
 
@@ -139,9 +140,9 @@ struct KeyboardPanel {
 
   private readonly numThirdRow: string[] = ['-', '=', '/', ':', ';', '?', '!'];
 
-  /** 由 flypy_dark 派生当前日夜色板（读取 this.dark 以纳入 ArkUI 响应式依赖）。 */
-  private get skin(): SkinColors {
-    return this.dark ? NIGHT_SKIN : DAY_SKIN;
+  private onDarkChange(): void {
+    this.skin = this.dark ? NIGHT_SKIN : DAY_SKIN;
+    console.warn(`[FlyPY] panel dark=${this.dark}`);
   }
 
   aboutToAppear(): void {
@@ -155,6 +156,7 @@ struct KeyboardPanel {
         AppStorage.setOrCreate<boolean>('flypy_dark', false);
       }
     }
+    this.onDarkChange();
   }
 
   private visibleChar(ch: string): string {
