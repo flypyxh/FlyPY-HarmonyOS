@@ -88,6 +88,7 @@ jobs:
         run: hvigorw --mode module -p product=default -p buildMode=debug assembleHap --no-daemon --accept-license
 
       - name: Restore signing material and sign HAP
+        working-directory: WindInput-HarmonyOS
         env:
           SIGN_DIR: ${{ runner.temp }}/ohos-sign
           P12_B64: ${{ secrets.OHOS_P12_B64 }}
@@ -118,6 +119,7 @@ jobs:
           ls -lh "$SIGN_DIR/entry-default-signed.hap"
 
       - name: Upload signed HAP
+        working-directory: WindInput-HarmonyOS
         uses: actions/upload-artifact@v4
         with:
           name: windinput-harmony-signed-hap
