@@ -9,6 +9,7 @@ import nativeBridge, {
 import { inputMethodEngine } from '@kit.IMEKit';
 import { Context } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 
 export interface FlypyFrame {
   preedit: string;
@@ -104,24 +105,28 @@ export class WindCoreBridge {
       });
   }
 
-  /** 把随包最小数据（含主码表与 fl 词库）释放并校验到应用沙箱 data 目录。 */
+  /** 按 rawfile 清单把全量随包数据释放并校验到应用沙箱 data 目录。 */
   private async ensureBundledData(filesDir: string, context: Context): Promise<void> {
-    const files: string[] = [
-      'data/config.toml',
-      'data/schemas/flypy.schema.toml',
-      'data/schemas/flypy/00_xh.wdat',
-      'data/schemas/flypy/11_fl.dict.yaml'
-    ];
     console.info(`[FlyPY] ensureBundledData start filesDir=${filesDir}`);
-    this.ensureDir(filesDir);
-    this.ensureDir(filesDir + '/data');
-    this.ensureDir(filesDir + '/data/schemas');
-    this.ensureDir(filesDir + '/data/schemas/flypy');
-    console.info('[FlyPY] ensureDir done');
+    const listBytes = await this.readRawFile(context, 'data_filelist.txt');
+    const listText = new util.TextDecoder('utf-8').decode(listBytes);
+    const files: string[] = listText.split('\n').map((s: string): string => s.trim())
+      .filter((s: string): boolean => s.length > 0 && s.startsWith('data/'));
+    if (files.length === 0) {
+      throw new Error('empty data_filelist.txt');
+    }
+    console.info(`[FlyPY] data_filelist entries=${files.length}`);
+    const ensured = new Set<string>();
+    this.ensureDirCached(filesDir, ensured);
     let refreshed = 0;
     for (let i = 0; i < files.length; i++) {
       const rel = files[i];
-      console.info(`[FlyPY] read rawfile ${rel}`);
+      const parts: string[] = rel.split('/');
+      let dir = filesDir;
+      for (let j = 0; j < parts.length - 1; j++) {
+        dir = dir + '/' + parts[j];
+        this.ensureDirCached(dir, ensured);
+      }
       const bytes = await this.readRawFile(context, rel);
       // 复制为恰好 byteLength 的新缓冲，避免把 Uint8Array 底层多余字节写进配置文件。
       const exact = new Uint8Array(bytes);
@@ -134,7 +139,6 @@ export class WindCoreBridge {
         need = true;
       }
       if (need) {
-        console.info(`[FlyPY] write dst=${dst} size=${buf.byteLength}`);
         const fo = fileIo.openSync(dst,
           fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
         try {
@@ -144,9 +148,31 @@ export class WindCoreBridge {
         }
         refreshed++;
       }
-      console.info(`[FlyPY] data ${rel} size=${buf.byteLength} refreshed=${need ? 1 : 0}`);
+      if (need || i < 3 || i === files.length - 1) {
+        console.info(`[FlyPY] data ${rel} size=${buf.byteLength} refreshed=${need ? 1 : 0}`);
+      }
     }
-    const marker = filesDir + '/data/.bundled_v1';
+    // 打印真实落盘清单与主码表文件头，核对其余词库是否齐全、wdat 是否为 WDAT/0x80000006。
+    try {
+      const dictDir = filesDir + '/data/schemas/flypy';
+      const names = fileIo.readdirSync(dictDir);
+      console.info(`[FlyPY] dict landing files=${names.length} names=${names.join(',')}`);
+      const wdat = dictDir + '/00_xh.wdat';
+      const fo = fileIo.openSync(wdat, fileIo.OpenMode.READ_ONLY);
+      try {
+        const head = new ArrayBuffer(8);
+        fileIo.readSync(fo.fd, head, { offset: 0, length: 8 });
+        const bytes = new Uint8Array(head);
+        const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+        const flags = (bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24)) >>> 0;
+        console.info(`[FlyPY] wdat head=${magic} flags=0x${flags.toString(16)} size=${fileIo.statSync(wdat).size}`);
+      } finally {
+        fileIo.closeSync(fo.fd);
+      }
+    } catch (err) {
+      console.error(`[FlyPY] dict inspect failed: ${JSON.stringify(err)}`);
+    }
+    const marker = filesDir + '/data/.bundled_v3';
     const mf = fileIo.openSync(marker,
       fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
     try {
@@ -186,6 +212,13 @@ export class WindCoreBridge {
    * 因此不能靠它决定是否创建，否则后续 openSync 会直接 13900002(ENOENT)。
    */
   private ensureDir(path: string): void {
+    this.ensureDirCached(path, new Set<string>());
+  }
+
+  private ensureDirCached(path: string, ensured: Set<string>): void {
+    if (ensured.has(path)) {
+      return;
+    }
     try {
       fileIo.mkdirSync(path, true);
     } catch (_err) {
@@ -194,6 +227,7 @@ export class WindCoreBridge {
     try {
       const st = fileIo.statSync(path);
       console.info(`[FlyPY] dir ${path} isDir=${st.isDirectory()}`);
+      ensured.add(path);
     } catch (err) {
       console.error(`[FlyPY] dir missing ${path}: ${JSON.stringify(err)}`);
     }

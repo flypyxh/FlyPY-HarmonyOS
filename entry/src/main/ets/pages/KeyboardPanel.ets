@@ -1,3 +1,5 @@
+import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { FlypyFrame, FlypyCandidateItem, WindCoreBridge } from '../inputmethod/WindCoreBridge';
 
 const EMPTY_FRAME: FlypyFrame = {
@@ -9,13 +11,102 @@ const EMPTY_FRAME: FlypyFrame = {
   totalPages: 1
 };
 
-const BG: string = '#E5EAF3';
-const TOOL_BG: string = '#EAEEF6';
-const KEY_BG: string = '#FFFFFF';
-const FUNC_BG: string = '#D9DFEA';
-const FG: string = '#151922';
-const HINT_FG: string = '#8A94A6';
-const BORDER: string = '#D3DAE6';
+/** 配色取自「淡然」皮肤 0_淡然.ini [color] 的日/夜成对值。 */
+interface SkinColors {
+  statusBg: string;
+  candidateBg: string;
+  keyRegionBg: string;
+  footerBg: string;
+  fg: string;
+  hintFg: string;
+  candidateFg: string;
+  firstCandidateFg: string;
+  preeditFg: string;
+  brandFg: string;
+  shiftOnFg: string;
+  gestureBar: string;
+  bdb: Resource;
+  bdbAx: Resource;
+  gnb: Resource;
+  gnbAx: Resource;
+  kgb: Resource;
+  hcb: Resource;
+  tbDx: Resource;
+  tbCaps: Resource;
+  tbHs: Resource;
+  tbHc: Resource;
+  vtOpen: Resource;
+  vtCn: Resource;
+  vtEn: Resource;
+  vtClip: Resource;
+  vtUrf: Resource;
+  vtDay: Resource;
+  vtHide: Resource;
+}
+
+const DAY_SKIN: SkinColors = {
+  statusBg: '#ECEFF8',
+  candidateBg: '#E5EAF3',
+  keyRegionBg: '#DCE0EB',
+  footerBg: '#ECEFF8',
+  fg: '#1B2927',
+  hintFg: '#7B8987',
+  candidateFg: '#666666',
+  firstCandidateFg: '#D75642',
+  preeditFg: '#7B8987',
+  brandFg: '#9AA4B5',
+  shiftOnFg: '#008080',
+  gestureBar: '#B4BCC8',
+  bdb: $r('app.media.bdb'),
+  bdbAx: $r('app.media.bdb_ax'),
+  gnb: $r('app.media.gnb'),
+  gnbAx: $r('app.media.gnb_ax'),
+  kgb: $r('app.media.kgb'),
+  hcb: $r('app.media.hcb'),
+  tbDx: $r('app.media.tb_dx'),
+  tbCaps: $r('app.media.tb_caps'),
+  tbHs: $r('app.media.tb_hs'),
+  tbHc: $r('app.media.tb_hc'),
+  vtOpen: $r('app.media.vt_open'),
+  vtCn: $r('app.media.vt_cn'),
+  vtEn: $r('app.media.vt_en'),
+  vtClip: $r('app.media.vt_clip'),
+  vtUrf: $r('app.media.vt_urf'),
+  vtDay: $r('app.media.vt_day'),
+  vtHide: $r('app.media.vt_hide')
+};
+
+const NIGHT_SKIN: SkinColors = {
+  statusBg: '#0C101B',
+  candidateBg: '#141925',
+  keyRegionBg: '#1C202B',
+  footerBg: '#0C101B',
+  fg: '#FAFAFA',
+  hintFg: '#BDBABE',
+  candidateFg: '#aaaaaa',
+  firstCandidateFg: '#FFB5B0',
+  preeditFg: '#888888',
+  brandFg: '#777E8C',
+  shiftOnFg: '#0099FF',
+  gestureBar: '#3A3D40',
+  bdb: $r('app.media.bdb_ye'),
+  bdbAx: $r('app.media.bdb_ax_ye'),
+  gnb: $r('app.media.gnb_ye'),
+  gnbAx: $r('app.media.gnb_ax_ye'),
+  kgb: $r('app.media.kgb_ye'),
+  hcb: $r('app.media.hcb_ye'),
+  tbDx: $r('app.media.tb_dx_ye'),
+  tbCaps: $r('app.media.tb_caps_ye'),
+  tbHs: $r('app.media.tb_hs_ye'),
+  tbHc: $r('app.media.tb_hc_ye'),
+  vtOpen: $r('app.media.vt_open_ye'),
+  vtCn: $r('app.media.vt_cn_ye'),
+  vtEn: $r('app.media.vt_en_ye'),
+  vtClip: $r('app.media.vt_clip_ye'),
+  vtUrf: $r('app.media.vt_urf_ye'),
+  vtDay: $r('app.media.vt_day_ye'),
+  vtHide: $r('app.media.vt_hide_ye')
+};
 
 @Entry
 @Component
@@ -23,8 +114,11 @@ struct KeyboardPanel {
   @StorageLink('flypy_frame') frame: FlypyFrame = EMPTY_FRAME;
   @StorageLink('flypy_candidates') candidates: FlypyCandidateItem[] = [];
   @StorageLink('flypy_chinese') chineseMode: boolean = true;
+  @StorageProp('flypy_dark') dark: boolean = false;
   @State private shiftOn: boolean = false;
   @State private numeric: boolean = false;
+
+  private readonly isPhone: boolean = deviceInfo.deviceType === 'phone';
 
   private readonly letterRows: string[][] = [
     ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
@@ -44,6 +138,19 @@ struct KeyboardPanel {
   ];
 
   private readonly numThirdRow: string[] = ['-', '=', '/', ':', ';', '?', '!'];
+
+  aboutToAppear(): void {
+    // Ability 通常已写入 flypy_dark；此处兜底避免 setUiContent 独立上下文漏读系统色。
+    if (AppStorage.get<boolean>('flypy_dark') === undefined) {
+      try {
+        const ctx = getContext(this) as common.ExtensionContext;
+        AppStorage.setOrCreate<boolean>('flypy_dark',
+          ctx.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      } catch (_err) {
+        AppStorage.setOrCreate<boolean>('flypy_dark', false);
+      }
+    }
+  }
 
   private visibleChar(ch: string): string {
     if (this.chineseMode || this.shiftOn) {
@@ -79,59 +186,75 @@ struct KeyboardPanel {
     return this.letterHints[rowIdx][colIdx];
   }
 
+  /** 把皮肤键帽 PNG 铺满按键，圆角由容器裁剪。 */
+  @Builder
+  private keyCap(bg: Resource, radius: number = 24) {
+    Stack({ alignContent: Alignment.Center }) {
+      Image(bg)
+        .width('100%')
+        .height('100%')
+        .objectFit(ImageFit.Fill)
+    }
+    .width('100%')
+    .height(54)
+    .borderRadius(radius)
+    .clip(true)
+  }
+
+  @Builder
+  private topIcon(icon: Resource, width: number) {
+    Row() {
+      Image(icon)
+        .height(40)
+        .width(width)
+        .objectFit(ImageFit.Contain)
+    }
+    .width(width)
+    .height(40)
+    .justifyContent(FlexAlign.Center)
+  }
+
   build() {
+    const skin = this.dark ? NIGHT_SKIN : DAY_SKIN;
     Column() {
-      // 顶部工具条：菜单 / 中英标识 / 剪贴板 / 键盘 / 收起
+      // 顶部工具条：≡ / 中英 / 剪贴板 / 刷新 / 日夜 / 收起（淡然皮肤 vt_* 图标）
       Row() {
-        Text('≡')
-          .fontSize(24)
-          .fontColor('#4A5568')
-          .width(44)
-          .textAlign(TextAlign.Center)
-        Text(this.chineseMode ? 'CH' : 'EN')
-          .fontSize(17)
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#2D3748')
-          .width(52)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
-            WindCoreBridge.getInstance().toggleChinese();
-          })
-        Text('▤')
-          .fontSize(20)
-          .fontColor('#4A5568')
-          .width(44)
-          .textAlign(TextAlign.Center)
-        Text('⌨')
-          .fontSize(20)
-          .fontColor('#4A5568')
-          .width(44)
-          .textAlign(TextAlign.Center)
+        this.topIcon(skin.vtOpen, 44)
+        Stack({ alignContent: Alignment.Center }) {
+          Image(this.chineseMode ? skin.vtCn : skin.vtEn)
+            .height(40)
+            .width(52)
+            .objectFit(ImageFit.Contain)
+        }
+        .width(52)
+        .height(40)
+        .onClick(() => {
+          WindCoreBridge.getInstance().toggleChinese();
+        })
+        this.topIcon(skin.vtClip, 44)
+        this.topIcon(skin.vtUrf, 44)
+        this.topIcon(skin.vtDay, 44)
         Blank()
-        Text('⌄')
-          .fontSize(24)
-          .fontColor('#4A5568')
-          .width(44)
-          .textAlign(TextAlign.Center)
+        this.topIcon(skin.vtHide, 44)
       }
       .width('100%')
       .height(40)
-      .backgroundColor(TOOL_BG)
+      .backgroundColor(skin.statusBg)
 
       // 编码 / 候选条
       Row() {
         if (this.frame.preedit.length > 0) {
           Text(this.frame.preedit)
             .fontSize(14)
-            .fontColor('#5B6577')
+            .fontColor(skin.preeditFg)
             .margin({ left: 12, right: 6 })
         }
         Scroll() {
           Row() {
-            ForEach(this.candidates, (item: FlypyCandidateItem) => {
+            ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
               Text(item.text)
                 .fontSize(18)
-                .fontColor(FG)
+                .fontColor(idx === 0 ? skin.firstCandidateFg : skin.candidateFg)
                 .padding({ left: 12, right: 12 })
                 .onClick(() => {
                   this.shiftOn = false;
@@ -145,17 +268,17 @@ struct KeyboardPanel {
         if (this.candidates.length === 0) {
           Text('小鹤音形')
             .fontSize(13)
-            .fontColor('#9AA4B5')
+            .fontColor(skin.brandFg)
             .margin({ right: 12 })
         }
-        Text('v0.1.2')
+        Text('v0.1.4')
           .fontSize(9)
-          .fontColor('#AAB3C0')
+          .fontColor(skin.brandFg)
           .margin({ right: 8 })
       }
       .width('100%')
       .height(32)
-      .backgroundColor(BG)
+      .backgroundColor(skin.candidateBg)
 
       // 主字母区 / 数字符号区
       Column() {
@@ -166,25 +289,29 @@ struct KeyboardPanel {
             }
             ForEach(row, (ch: string, colIdx: number) => {
               Button() {
-                Column() {
-                  Text(this.topKeyLabel(ch, rowIdx, colIdx))
-                    .fontSize(10)
-                    .fontColor(HINT_FG)
-                    .fontFamily('HarmonyOS Sans')
-                    .height(14)
-                  Text(this.numeric ? ch : this.visibleChar(ch))
-                    .fontSize(21)
-                    .fontColor(FG)
-                    .fontFamily('HarmonyOS Sans')
-                    .fontWeight(FontWeight.Medium)
-                    .height(26)
+                Stack({ alignContent: Alignment.Center }) {
+                  this.keyCap(skin.bdb)
+                  Column() {
+                    Text(this.topKeyLabel(ch, rowIdx, colIdx))
+                      .fontSize(10)
+                      .fontColor(skin.hintFg)
+                      .fontFamily('HarmonyOS Sans')
+                      .height(14)
+                    Text(this.numeric ? ch : this.visibleChar(ch))
+                      .fontSize(21)
+                      .fontColor(skin.fg)
+                      .fontFamily('HarmonyOS Sans')
+                      .fontWeight(FontWeight.Medium)
+                      .height(26)
+                  }
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(HorizontalAlign.Center)
                 }
-                .justifyContent(FlexAlign.Center)
-                .alignItems(HorizontalAlign.Center)
+                .width('100%')
+                .height('100%')
               }
               .padding(0)
-              .backgroundColor(KEY_BG)
-              .border({ width: 0.5, color: BORDER })
+              .backgroundColor(Color.Transparent)
               .borderRadius(24)
               .layoutWeight(1)
               .height(54)
@@ -208,14 +335,18 @@ struct KeyboardPanel {
         // 第三行：Shift + 7 字母/符号 + 退格
         Row() {
           Button() {
-            Text('⇧')
-              .fontSize(22)
-              .fontColor(this.shiftOn ? '#2563EB' : FG)
-              .fontFamily('HarmonyOS Sans')
+            Stack({ alignContent: Alignment.Center }) {
+              this.keyCap(skin.gnb)
+              Image(this.shiftOn ? skin.tbCaps : skin.tbDx)
+                .width(28)
+                .height(28)
+                .objectFit(ImageFit.Contain)
+            }
+            .width('100%')
+            .height('100%')
           }
           .padding(0)
-          .backgroundColor(this.shiftOn ? '#C7D9FA' : FUNC_BG)
-          .border({ width: 0.5, color: BORDER })
+          .backgroundColor(Color.Transparent)
           .borderRadius(24)
           .layoutWeight(1.45)
           .height(54)
@@ -225,25 +356,29 @@ struct KeyboardPanel {
           })
           ForEach(this.numeric ? this.numThirdRow : this.letterRows[2], (ch: string, colIdx: number) => {
             Button() {
-              Column() {
-                Text(this.numeric ? '' : this.letterHints[2][colIdx])
-                  .fontSize(10)
-                  .fontColor(HINT_FG)
-                  .fontFamily('HarmonyOS Sans')
-                  .height(14)
-                Text(this.numeric ? ch : this.visibleChar(ch))
-                  .fontSize(21)
-                  .fontColor(FG)
-                  .fontFamily('HarmonyOS Sans')
-                  .fontWeight(FontWeight.Medium)
-                  .height(26)
+              Stack({ alignContent: Alignment.Center }) {
+                this.keyCap(skin.bdb)
+                Column() {
+                  Text(this.numeric ? '' : this.letterHints[2][colIdx])
+                    .fontSize(10)
+                    .fontColor(skin.hintFg)
+                    .fontFamily('HarmonyOS Sans')
+                    .height(14)
+                  Text(this.numeric ? ch : this.visibleChar(ch))
+                    .fontSize(21)
+                    .fontColor(skin.fg)
+                    .fontFamily('HarmonyOS Sans')
+                    .fontWeight(FontWeight.Medium)
+                    .height(26)
+                }
+                .justifyContent(FlexAlign.Center)
+                .alignItems(HorizontalAlign.Center)
               }
-              .justifyContent(FlexAlign.Center)
-              .alignItems(HorizontalAlign.Center)
+              .width('100%')
+              .height('100%')
             }
             .padding(0)
-            .backgroundColor(KEY_BG)
-            .border({ width: 0.5, color: BORDER })
+            .backgroundColor(Color.Transparent)
             .borderRadius(24)
             .layoutWeight(1)
             .height(54)
@@ -257,14 +392,18 @@ struct KeyboardPanel {
             })
           }, (ch: string) => 'r3_' + ch)
           Button() {
-            Text('⌫')
-              .fontSize(22)
-              .fontColor(FG)
-              .fontFamily('HarmonyOS Sans')
+            Stack({ alignContent: Alignment.Center }) {
+              this.keyCap(skin.gnb)
+              Image(skin.tbHs)
+                .width(28)
+                .height(28)
+                .objectFit(ImageFit.Contain)
+            }
+            .width('100%')
+            .height('100%')
           }
           .padding(0)
-          .backgroundColor(FUNC_BG)
-          .border({ width: 0.5, color: BORDER })
+          .backgroundColor(Color.Transparent)
           .borderRadius(24)
           .layoutWeight(1.45)
           .height(54)
@@ -279,14 +418,18 @@ struct KeyboardPanel {
         // 第四行：123 / 句号 / 空格（音形） / 逗号 / 回车
         Row() {
           Button() {
-            Text(this.numeric ? 'ABC' : '123')
-              .fontSize(18)
-              .fontColor(FG)
-              .fontFamily('HarmonyOS Sans')
+            Stack({ alignContent: Alignment.Center }) {
+              this.keyCap(skin.gnb)
+              Text(this.numeric ? 'ABC' : '123')
+                .fontSize(18)
+                .fontColor(skin.fg)
+                .fontFamily('HarmonyOS Sans')
+            }
+            .width('100%')
+            .height('100%')
           }
           .padding(0)
-          .backgroundColor(FUNC_BG)
-          .border({ width: 0.5, color: BORDER })
+          .backgroundColor(Color.Transparent)
           .borderRadius(24)
           .layoutWeight(1.45)
           .height(54)
@@ -295,22 +438,26 @@ struct KeyboardPanel {
             this.numeric = !this.numeric;
           })
           Button() {
-            Column() {
-              Text(this.chineseMode ? '?' : '=')
-                .fontSize(10)
-                .fontColor(HINT_FG)
-                .height(14)
-              Text(this.chineseMode ? '。' : '.')
-                .fontSize(20)
-                .fontColor(FG)
-                .fontFamily('HarmonyOS Sans')
-                .height(26)
+            Stack({ alignContent: Alignment.Center }) {
+              this.keyCap(skin.gnb)
+              Column() {
+                Text(this.chineseMode ? '?' : '=')
+                  .fontSize(10)
+                  .fontColor(skin.hintFg)
+                  .height(14)
+                Text(this.chineseMode ? '。' : '.')
+                  .fontSize(20)
+                  .fontColor(skin.fg)
+                  .fontFamily('HarmonyOS Sans')
+                  .height(26)
+              }
+              .justifyContent(FlexAlign.Center)
             }
-            .justifyContent(FlexAlign.Center)
+            .width('100%')
+            .height('100%')
           }
           .padding(0)
-          .backgroundColor(FUNC_BG)
-          .border({ width: 0.5, color: BORDER })
+          .backgroundColor(Color.Transparent)
           .borderRadius(24)
           .layoutWeight(1.2)
           .height(54)
@@ -319,19 +466,23 @@ struct KeyboardPanel {
             this.onSymbol(this.chineseMode ? '。' : '.');
           })
           Button() {
-            Row() {
-              Blank()
-              Text('音形')
-                .fontSize(13)
-                .fontColor(HINT_FG)
-                .margin({ right: 16 })
+            Stack({ alignContent: Alignment.Center }) {
+              this.keyCap(skin.kgb)
+              Row() {
+                Blank()
+                Text('音形')
+                  .fontSize(13)
+                  .fontColor(skin.hintFg)
+                  .margin({ right: 16 })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
             }
             .width('100%')
-            .alignItems(VerticalAlign.Center)
+            .height('100%')
           }
           .padding(0)
-          .backgroundColor(KEY_BG)
-          .border({ width: 0.5, color: BORDER })
+          .backgroundColor(Color.Transparent)
           .borderRadius(24)
           .layoutWeight(4.2)
           .height(54)
@@ -340,22 +491,26 @@ struct KeyboardPanel {
             WindCoreBridge.getInstance().press(1, 0, 0, 0);
           })
           Button() {
-            Column() {
-              Text(this.chineseMode ? '=' : '?')
-                .fontSize(10)
-                .fontColor(HINT_FG)
-                .height(14)
-              Text(this.chineseMode ? '，' : ',')
-                .fontSize(20)
-                .fontColor(FG)
-                .fontFamily('HarmonyOS Sans')
-                .height(26)
+            Stack({ alignContent: Alignment.Center }) {
+              this.keyCap(skin.gnb)
+              Column() {
+                Text(this.chineseMode ? '=' : '?')
+                  .fontSize(10)
+                  .fontColor(skin.hintFg)
+                  .height(14)
+                Text(this.chineseMode ? '，' : ',')
+                  .fontSize(20)
+                  .fontColor(skin.fg)
+                  .fontFamily('HarmonyOS Sans')
+                  .height(26)
+              }
+              .justifyContent(FlexAlign.Center)
             }
-            .justifyContent(FlexAlign.Center)
+            .width('100%')
+            .height('100%')
           }
           .padding(0)
-          .backgroundColor(FUNC_BG)
-          .border({ width: 0.5, color: BORDER })
+          .backgroundColor(Color.Transparent)
           .borderRadius(24)
           .layoutWeight(1.2)
           .height(54)
@@ -364,14 +519,18 @@ struct KeyboardPanel {
             this.onSymbol(this.chineseMode ? '，' : ',');
           })
           Button() {
-            Text('↵')
-              .fontSize(24)
-              .fontColor(FG)
-              .fontFamily('HarmonyOS Sans')
+            Stack({ alignContent: Alignment.Center }) {
+              this.keyCap(skin.hcb)
+              Image(skin.tbHc)
+                .width(28)
+                .height(28)
+                .objectFit(ImageFit.Contain)
+            }
+            .width('100%')
+            .height('100%')
           }
           .padding(0)
-          .backgroundColor(FUNC_BG)
-          .border({ width: 0.5, color: BORDER })
+          .backgroundColor(Color.Transparent)
           .borderRadius(24)
           .layoutWeight(1.45)
           .height(54)
@@ -384,45 +543,47 @@ struct KeyboardPanel {
         .height(58)
       }
       .width('100%')
-      .backgroundColor(BG)
+      .backgroundColor(skin.keyRegionBg)
 
-      // 底部功能栏 + 系统手势条安全留白
-      Column() {
-        Row() {
-          Text('🌐')
-            .fontSize(22)
-            .fontColor('#4A5568')
-            .margin({ left: 28 })
-          Blank()
-          Text('音形')
-            .fontSize(13)
-            .fontColor('#4A5568')
-            .margin({ right: 12 })
-          Text('⚙')
-            .fontSize(22)
-            .fontColor('#4A5568')
-            .margin({ right: 28 })
-        }
-        .width('100%')
-        .height(40)
-        Row() {
-          Column() {
-            Row()
-              .width(110)
-              .height(4)
-              .borderRadius(2)
-              .backgroundColor('#B4BCC8')
+      // 底部功能栏 + 系统手势条安全留白：手机端隐藏（面板高度同步 372→314vp）
+      if (!this.isPhone) {
+        Column() {
+          Row() {
+            Text('🌐')
+              .fontSize(22)
+              .fontColor(skin.candidateFg)
+              .margin({ left: 28 })
+            Blank()
+            Text('音形')
+              .fontSize(13)
+              .fontColor(skin.candidateFg)
+              .margin({ right: 12 })
+            Text('⚙')
+              .fontSize(22)
+              .fontColor(skin.candidateFg)
+              .margin({ right: 28 })
           }
+          .width('100%')
+          .height(40)
+          Row() {
+            Column() {
+              Row()
+                .width(110)
+                .height(4)
+                .borderRadius(2)
+                .backgroundColor(skin.gestureBar)
+            }
+            .justifyContent(FlexAlign.Center)
+          }
+          .width('100%')
+          .height(18)
           .justifyContent(FlexAlign.Center)
         }
         .width('100%')
-        .height(18)
-        .justifyContent(FlexAlign.Center)
+        .backgroundColor(skin.footerBg)
       }
-      .width('100%')
-      .backgroundColor('#EDEFF3')
     }
     .width('100%')
-    .backgroundColor(BG)
+    .backgroundColor(skin.keyRegionBg)
   }
 }

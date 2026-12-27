@@ -1,4 +1,6 @@
 import Want from '@ohos.app.ability.Want';
+import { Configuration, ConfigurationConstant, EnvironmentCallback } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { InputMethodExtensionAbility, inputMethodEngine } from '@kit.IMEKit';
 import { Action, KeyEvent } from '@kit.InputKit';
 import { display } from '@kit.ArkUI';
@@ -8,9 +10,22 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   private imeAbility?: inputMethodEngine.InputMethodAbility;
   private keyboardDelegate?: inputMethodEngine.KeyboardDelegate;
   private panel?: inputMethodEngine.Panel;
+  private envCallbackId: number = -1;
 
   onCreate(want: Want): void {
     console.warn('[FlyPY] IME onCreate enter');
+    this.applyColorMode(this.context.config.colorMode);
+    try {
+      const callback: EnvironmentCallback = {
+        onConfigurationUpdated: (newConfig: Configuration): void => {
+          this.applyColorMode(newConfig.colorMode);
+        },
+        onMemoryLevel: (): void => {}
+      };
+      this.envCallbackId = this.context.getApplicationContext().on('environment', callback);
+    } catch (err) {
+      console.error(`[FlyPY] subscribe environment failed: ${JSON.stringify(err)}`);
+    }
     const bridge = WindCoreBridge.getInstance();
     bridge.init(this.context.filesDir, this.context.cacheDir, this.context);
     console.warn(`[FlyPY] IME onCreate, native=${bridge.version()}`);
@@ -23,16 +38,26 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     this.createKeyboardPanel();
   }
 
+  /** 深色皮肤跟随系统深浅色，不写死：0=DARK，1=LIGHT，-1=NOT_SET(按浅色处理)。 */
+  private applyColorMode(mode: ConfigurationConstant.ColorMode): void {
+    const dark = mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    AppStorage.setOrCreate<boolean>('flypy_dark', dark);
+    console.warn(`[FlyPY] colorMode=${mode} dark=${dark}`);
+  }
+
   private async createKeyboardPanel(): Promise<void> {
     if (this.imeAbility === undefined) {
       return;
     }
     try {
       const disp = display.getDefaultDisplaySync();
-      // 372vp 覆盖：顶栏 40 + 候选 32 + 4 行键 232 + 底栏 40 + 系统手势条留白 18 + 余量 10。
+      // 平板/2in1 372vp：顶栏 40 + 候选 32 + 4 行键 232 + 底栏 40 + 手势条留白 18 + 余量 10。
+      // 手机 314vp：隐藏底栏 40 + 手势条留白 18，保留顶栏/候选/4 行键。
+      const isPhone = deviceInfo.deviceType === 'phone';
+      const panelVp = isPhone ? 314 : 372;
       const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
-      const keyHeight = Math.min(Math.round(372 * density), Math.round(disp.height * 0.55));
-      console.warn(`[FlyPY] createPanel start, ${disp.width}x${disp.height}, density=${density}, keyHeight=${keyHeight}`);
+      const keyHeight = Math.min(Math.round(panelVp * density), Math.round(disp.height * 0.55));
+      console.warn(`[FlyPY] createPanel start, ${disp.width}x${disp.height}, device=${deviceInfo.deviceType}, panelVp=${panelVp}, keyHeight=${keyHeight}`);
       const panel = await this.imeAbility.createPanel(this.context, {
         type: inputMethodEngine.PanelType.SOFT_KEYBOARD,
         flag: inputMethodEngine.PanelFlag.FLG_FIXED
@@ -84,6 +109,14 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   };
 
   onDestroy(): void {
+    if (this.envCallbackId >= 0) {
+      try {
+        this.context.getApplicationContext().off('environment', this.envCallbackId);
+      } catch (err) {
+        console.error(`[FlyPY] unsubscribe environment failed: ${JSON.stringify(err)}`);
+      }
+      this.envCallbackId = -1;
+    }
     if (this.panel !== undefined && this.imeAbility !== undefined) {
       this.imeAbility.destroyPanel(this.panel);
       this.panel = undefined;

@@ -83,20 +83,23 @@ jobs:
             "$NM" -D "$so" | grep ' T wind_harmony_press'
           done
 
-      - name: Bundle minimal data files into rawfile
+      - name: Bundle full data into rawfile
         working-directory: FlyPY-HarmonyOS
         run: |
           set -euo pipefail
           RAW=entry/src/main/resources/rawfile/data
-          mkdir -p "$RAW/schemas/flypy"
-          cp ../WindInput/data/config.toml "$RAW/config.toml"
-          cp ../WindInput/data/schemas/flypy.schema.toml "$RAW/schemas/flypy.schema.toml"
-          cp ../WindInput/data/schemas/flypy/00_xh.wdat "$RAW/schemas/flypy/00_xh.wdat"
-          cp ../WindInput/data/schemas/flypy/11_fl.dict.yaml "$RAW/schemas/flypy/11_fl.dict.yaml"
-          # 移动端默认关闭联想（保留 Windows 端配置不动）
+          mkdir -p "$RAW"
+          # 全量打包 WindInput/data（39 文件 / 7.09MB），避免精确匹配模式下遗漏次选/拼字/拆字词库。
+          cp -r ../WindInput/data/. "$RAW/"
+          # 移动端适配：关闭联想，清掉 Windows 路径的 diydata_dir（保留 Windows 端配置不动）。
           sed -i '/^\[mobile\.association\]/,/^\[/ s/^kind = "smart"/kind = "off"/' "$RAW/config.toml"
+          sed -i 's/^diydata_dir = .*/diydata_dir = ""/' "$RAW/config.toml"
           grep -A1 '^\[mobile\.association\]' "$RAW/config.toml" | grep -q 'kind = "off"'
-          find entry/src/main/resources/rawfile -type f -exec ls -lh {} \;
+          grep -q '^diydata_dir = ""' "$RAW/config.toml"
+          # 生成 rawfile 清单供 ensureBundledData 递归释放（放 rawfile 根，不污染 data 目录）。
+          (cd entry/src/main/resources/rawfile && find data -type f | LC_ALL=C sort > data_filelist.txt)
+          echo "data files: $(wc -l < entry/src/main/resources/rawfile/data_filelist.txt)"
+          head -5 entry/src/main/resources/rawfile/data_filelist.txt
 
       - name: Build unsigned HAP (ArkTS + Node-API link check)
         working-directory: FlyPY-HarmonyOS
