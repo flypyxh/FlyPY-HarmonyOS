@@ -112,12 +112,8 @@ export class WindCoreBridge {
       'data/schemas/flypy/11_fl.dict.yaml'
     ];
     console.info(`[FlyPY] ensureBundledData start filesDir=${filesDir}`);
-    try {
-      this.ensureDir(filesDir + '/data/schemas/flypy');
-    } catch (err) {
-      console.error(`[FlyPY] ensureDir failed: ${JSON.stringify(err)}`);
-      throw err;
-    }
+    this.ensureDir(filesDir);
+    this.ensureDir(filesDir + '/data/schemas/flypy');
     let refreshed = 0;
     for (let i = 0; i < files.length; i++) {
       const rel = files[i];
@@ -159,7 +155,7 @@ export class WindCoreBridge {
     try {
       fileIo.accessSync(path);
     } catch (_err) {
-      fileIo.mkdirSync(path, { recursive: true });
+      fileIo.mkdirSync(path, true);
     }
   }
 
