@@ -26,7 +26,7 @@ bool ReadString(napi_env env, const napi_value *argv, size_t index, std::string 
     if (napi_get_value_string_utf8(env, argv[index], nullptr, 0, &len) != napi_ok) {
         return false;
     }
-    out.resize(len);
+    out.resize(len + 1);
     size_t copied = 0;
     if (napi_get_value_string_utf8(env, argv[index], &out[0], len + 1, &copied) != napi_ok) {
         return false;
@@ -116,7 +116,8 @@ void FinalizeCore(napi_env env, void *finalize_data, void *finalize_hint) {
 
 napi_value Version(napi_env env, napi_callback_info info) {
     (void)info;
-    return ReturnString(env, wind_harmony_version());
+    const char *v = wind_harmony_version();
+    return ReturnString(env, v == nullptr ? std::string() : std::string(v, std::strlen(v)));
 }
 
 napi_value CreateCore(napi_env env, napi_callback_info info) {

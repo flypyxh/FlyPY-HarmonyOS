@@ -300,7 +300,7 @@ fn parse_command(cmd: &str) -> Option<MobileCommand> {
     }
 }
 
-static VERSION: &str = concat!("wind-harmony ", env!("CARGO_PKG_VERSION"));
+static VERSION_CSTR: &[u8] = concat!("wind-harmony ", env!("CARGO_PKG_VERSION"), "\0").as_bytes();
 
 // ---------------------------------------------------------------------------
 // 导出的 C ABI（全部 catch_unwind，不向 C 侧抛 panic）
@@ -308,7 +308,7 @@ static VERSION: &str = concat!("wind-harmony ", env!("CARGO_PKG_VERSION"));
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wind_harmony_version() -> *const c_char {
-    VERSION.as_ptr() as *const c_char
+    VERSION_CSTR.as_ptr() as *const c_char
 }
 
 /// 释放由本库返回的 JSON 字符串。

@@ -23,6 +23,7 @@ struct KeyboardPanel {
   private onChar(ch: string): void {
     const cp = ch.codePointAt(0);
     if (cp !== undefined) {
+      console.warn(`[FlyPY] key ${ch} cp=${cp}`);
       WindCoreBridge.getInstance().press(0, cp, 0, 0);
     }
   }
@@ -62,6 +63,8 @@ struct KeyboardPanel {
           ForEach(row, (ch: string) => {
             Button(ch)
               .fontSize(20)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#2563EB')
               .layoutWeight(1)
               .height(44)
               .margin(2)

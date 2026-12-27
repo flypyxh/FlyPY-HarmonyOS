@@ -62,7 +62,7 @@ export class WindCoreBridge {
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
     const startCore = (): void => {
-      this.core = nativeBridge.createCore(
+      const created = nativeBridge.createCore(
         filesDir + '/data',
         filesDir + '/user',
         cacheDir,
@@ -70,7 +70,14 @@ export class WindCoreBridge {
         (json: string): void => {
           this.onEvent(json);
         }
-      );
+      ) as Object;
+      if (typeof created === 'string') {
+        console.error(`[FlyPY] createCore failed: ${created as string}`);
+        this.initializing = false;
+        return;
+      }
+      this.core = created as HarmonyCore;
+      console.warn('[FlyPY] core created');
       this.initializing = false;
       if (this.pendingClient !== undefined) {
         const pending = this.pendingClient;
@@ -219,7 +226,8 @@ export class WindCoreBridge {
         this.applyOp(op);
       }
     } catch (err) {
-      console.error(`[FlyPY] applyResult failed: ${JSON.stringify(err)}`);
+      const e = err as Error;
+      console.error(`[FlyPY] applyResult failed: ${e.message}; raw=${json}`);
     }
   }
 
@@ -233,7 +241,10 @@ export class WindCoreBridge {
         client.insertText(op.text);
         break;
       case 1: // SetComposition
-        client.setPreviewText(op.text, { start: -1, end: -1 });
+        client.setPreviewText(op.text, { start: -1, end: -1 })
+          .catch((err: Object): void => {
+            console.error(`[FlyPY] setPreviewText failed: ${JSON.stringify(err)}`);
+          });
         break;
       case 2: // DeleteBackward
         client.deleteBackward(op.count);
