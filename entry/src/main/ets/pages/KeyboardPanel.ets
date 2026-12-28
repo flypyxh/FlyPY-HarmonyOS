@@ -596,6 +596,7 @@ struct KeyboardPanel {
   }
 
   private onTap(key: KeyDef): void {
+    this.stopRepeatDelete();
     const now = Date.now();
     if (this.suppressTap) {
       this.suppressTap = false;
@@ -817,6 +818,17 @@ struct KeyboardPanel {
     }
   }
 
+  /** 上标符号靠右上显示，贴近键帽右侧 */
+  @Builder
+  private hintRow(text: string, p: PaintSpec) {
+    Row() {
+      this.foreground(text, p, true)
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.End)
+    .padding({ right: 8 })
+  }
+
   @Builder
   private foreground(text: string, p: PaintSpec, isHint: boolean) {
     if (p.image !== null) {
@@ -889,9 +901,10 @@ struct KeyboardPanel {
         } else if (this.activeLayer === 'letter' &&
           (this.effectiveKey(key).id === 'period' || this.effectiveKey(key).id === 'comma')) {
           Column() {
-            this.foreground(this.effectiveKey(key).hint, this.slotOfKey(key).hintFg, true)
+            this.hintRow(this.effectiveKey(key).hint, this.slotOfKey(key).hintFg)
             this.foreground(this.keyFaceLabel(key), this.fgOfKey(key), false)
           }
+          .width('100%')
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
           .height(40)
@@ -918,10 +931,11 @@ struct KeyboardPanel {
         } else {
           Column() {
             if (this.effectiveKey(key).hint.length > 0) {
-              this.foreground(this.effectiveKey(key).hint, this.slotOfKey(key).hintFg, true)
+              this.hintRow(this.effectiveKey(key).hint, this.slotOfKey(key).hintFg)
             }
             this.foreground(this.keyFaceLabel(key), this.fgOfKey(key), false)
           }
+          .width('100%')
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
         }
@@ -951,6 +965,11 @@ struct KeyboardPanel {
           })
           .onActionEnd((): void => {
             this.clearPressed();
+            this.stopRepeatDelete();
+          })
+          .onActionCancel((): void => {
+            this.clearPressed();
+            this.stopRepeatDelete();
           }),
         PanGesture({ distance: 20 }).onActionEnd((e: GestureEvent): void => {
           this.clearPressed();
@@ -961,6 +980,9 @@ struct KeyboardPanel {
           } else {
             this.onSwipe(this.effectiveKey(key), dy < 0 ? 'up' : 'down');
           }
+        }).onActionCancel((): void => {
+          this.clearPressed();
+          this.stopRepeatDelete();
         }),
         TapGesture({ count: 1 }).onAction((): void => {
           this.markPressed(this.effectiveKey(key).id);
@@ -1236,9 +1258,19 @@ struct KeyboardPanel {
   @Builder
   private keyArea() {
     Stack() {
-      this.paintLayer(this.palette.layerBase)
-      this.paintLayer(this.palette.layerMiddle)
-      this.paintLayer(this.palette.layerTop)
+      // 三层背景直接读 @State palette：@Builder 按值传参不会随 palette 切换刷新（夜间曾残留日间底色）
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.paintColor(this.palette.layerBase))
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.paintColor(this.palette.layerMiddle))
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.paintColor(this.palette.layerTop))
       if (this.expanded) {
         this.expandedView()
       } else if (this.activeLayer === 'clip') {

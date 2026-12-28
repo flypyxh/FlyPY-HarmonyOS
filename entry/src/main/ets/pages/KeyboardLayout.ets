@@ -315,7 +315,11 @@ function buildNumRows(): RowDef[] {
           hint: hint,
           actions: {
             tap: act('code', 'backspace', 0),
-            longPress: act('code', 'repeatBackspace', 0)
+            swipeUp: act('undoCommit', '', 0),
+            longPress: act('code', 'repeatBackspace', 0),
+            swipeDown: act('deleteLine', '', 0),
+            swipeLeft: act('swipeDelete', '', 0),
+            swipeRight: act('restoreDelete', '', 0)
           }
         });
       } else if (c === 4 && r === 3) {

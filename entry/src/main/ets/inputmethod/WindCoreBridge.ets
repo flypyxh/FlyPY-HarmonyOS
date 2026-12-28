@@ -41,6 +41,14 @@ interface ToastData {
   text: string;
 }
 
+interface LineInfo {
+  idx: number;
+  start: number;
+  end: number;
+  beforeInLine: string;
+  afterInLine: string;
+}
+
 const EMPTY_FRAME: FlypyFrame = {
   preedit: '',
   modeLabel: '',
@@ -382,9 +390,16 @@ export class WindCoreBridge {
     if (client === undefined) {
       return;
     }
-    // 英文直通态核心不会推 candidates 事件，主动清掉上一次中文编码残影。
-    AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
-    AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+    // 英文直通态核心不会推 candidates 事件，主动清掉上一次中文编码残影；
+    // 仅在当前确实有编码/候选时写 AppStorage，避免连续直通删字时反复重绘闪屏。
+    const curFrame = AppStorage.get<FlypyFrame>('flypy_frame');
+    const curCands = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
+    const frameDirty = curFrame !== undefined && (curFrame.preedit.length > 0 || curFrame.hasCandidates);
+    const candsDirty = curCands !== undefined && curCands.length > 0;
+    if (frameDirty || candsDirty) {
+      AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
+      AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+    }
     if (kind === 0 || kind === 4) {
       if (ch === 0) {
         return;
@@ -500,23 +515,38 @@ export class WindCoreBridge {
     }
   }
 
-  /** 有候选时清码：优先直通命令，不生效则按编码长度退格兜底 */
+  /**
+   * 清码：输入编码后未上屏时，清空候选窗并让核心回到未输入态。
+   * 走核心退码推进状态，但不执行核心返回的 DeleteBackward/ReplaceBackward，
+   * 避免误删编辑框里已上屏的文本。
+   */
   clearCode(preeditLen: number): void {
-    const res = this.runCommandResult('ClearCode');
-    console.info(`[FlyPY] ClearCode -> ${res}`);
-    if (res.indexOf('unknown command') < 0) {
-      AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
-      AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
-      return;
-    }
-    const n = preeditLen > 0 ? preeditLen : 1;
-    if (this.client !== undefined) {
-      for (let i = 0; i < n; i++) {
-        this.client.deleteForward(1);
+    if (this.core !== undefined) {
+      const maxSteps = Math.max(preeditLen, 1) + 2;
+      for (let i = 0; i < maxSteps; i++) {
+        const json = nativeBridge.press(this.core, 2, 0, 0, 0);
+        try {
+          const result = JSON.parse(json) as KeyResult;
+          let wantsEditorDelete = false;
+          for (let j = 0; j < result.ops.length; j++) {
+            if (result.ops[j].kind === 2 || result.ops[j].kind === 3) {
+              wantsEditorDelete = true;
+              break;
+            }
+          }
+          // 核心已清空编码：直通未消费，或开始要求删除已上屏文本，立即停手
+          if (wantsEditorDelete || (!result.consumed && result.ops.length === 0)) {
+            break;
+          }
+        } catch (_err) {
+          break;
+        }
       }
     }
+    this.clearPreview();
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+    console.info('[FlyPY] clearCode -> core cleared, editor untouched');
   }
 
   /** 中文态 shift 锁定大写时：字母直接上屏大写，不进编码 */
@@ -564,6 +594,10 @@ export class WindCoreBridge {
         client.insertText('\t');
         return;
       }
+      if (action === 'SELECT_LINE') {
+        this.selectCurrentLine();
+        return;
+      }
       let ext: inputMethodEngine.ExtendAction = inputMethodEngine.ExtendAction.SELECT_ALL;
       if (action === 'CUT') {
         ext = inputMethodEngine.ExtendAction.CUT;
@@ -581,6 +615,43 @@ export class WindCoreBridge {
       });
     } catch (err) {
       console.error(`[FlyPY] editorAction ${action} threw: ${JSON.stringify(err)}`);
+    }
+  }
+
+  /** 计算光标所在行的 [行首, 行尾] 全文绝对索引（不含换行符） */
+  private currentLineInfo(client: inputMethodEngine.InputClient): LineInfo {
+    const idx: number = client.getTextIndexAtCursorSync();
+    const before: string = client.getForwardSync(2048);
+    const after: string = client.getBackwardSync(2048);
+    const preNl: number = before.lastIndexOf('\n');
+    const beforeInLine: string = before.slice(preNl + 1);
+    const nextNl: number = after.indexOf('\n');
+    const afterInLine: string = nextNl < 0 ? after : after.slice(0, nextNl);
+    const info: LineInfo = {
+      idx: idx,
+      start: idx - beforeInLine.length,
+      end: idx + afterInLine.length,
+      beforeInLine: beforeInLine,
+      afterInLine: afterInLine
+    };
+    return info;
+  }
+
+  /** 选中光标所在行（不含换行），用于 shift 下滑：不落到 SELECT_ALL */
+  selectCurrentLine(): void {
+    const client = this.client;
+    if (client === undefined) {
+      return;
+    }
+    try {
+      const info: LineInfo = this.currentLineInfo(client);
+      if (info.end <= info.start) {
+        return;
+      }
+      client.selectByRangeSync({ start: info.start, end: info.end });
+      console.info(`[FlyPY] selectCurrentLine [${info.start},${info.end}] cursor=${info.idx}`);
+    } catch (err) {
+      console.error(`[FlyPY] selectCurrentLine threw: ${JSON.stringify(err)}`);
     }
   }
 
@@ -630,26 +701,30 @@ export class WindCoreBridge {
     client.insertText(this.lastCommit);
   }
 
-  /** 删除光标所在行（光标前到行首）并缓存，供回车下滑恢复 */
+  /** 删除光标所在整行（行首到行尾，不含换行）并缓存，供回车下滑恢复 */
   deleteCurrentLine(): void {
     const client = this.client;
     if (client === undefined) {
       return;
     }
     try {
-      const idx: number = client.getTextIndexAtCursorSync();
-      client.getForward(512).then((text: string): void => {
-        const before = text.slice(0, Math.min(idx, text.length));
-        const pos = before.lastIndexOf('\n');
-        const line = before.slice(pos + 1);
-        if (line.length === 0) {
-          return;
-        }
-        this.deletedLineText = line;
-        client.deleteForward(line.length);
-      }).catch((err: Object): void => {
-        console.error(`[FlyPY] deleteCurrentLine getForward failed: ${JSON.stringify(err)}`);
-      });
+      const frame = AppStorage.get<FlypyFrame>('flypy_frame');
+      if (frame !== undefined && frame.preedit.length > 0) {
+        this.clearCode(frame.preedit.length);
+      }
+      const info: LineInfo = this.currentLineInfo(client);
+      const line: string = info.beforeInLine + info.afterInLine;
+      if (line.length === 0) {
+        return;
+      }
+      this.deletedLineText = line;
+      if (info.afterInLine.length > 0) {
+        client.deleteBackwardSync(info.afterInLine.length);
+      }
+      if (info.beforeInLine.length > 0) {
+        client.deleteForwardSync(info.beforeInLine.length);
+      }
+      console.info(`[FlyPY] deleteCurrentLine len=${line.length} before=${info.beforeInLine.length} after=${info.afterInLine.length}`);
     } catch (err) {
       console.error(`[FlyPY] deleteCurrentLine threw: ${JSON.stringify(err)}`);
     }
