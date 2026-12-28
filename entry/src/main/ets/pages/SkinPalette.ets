@@ -128,12 +128,12 @@ function emptyOverride(id: string): KeyOverride {
 export const DAY_PALETTE: PaletteDef = {
   id: 'danran_day',
   dark: false,
-  // 图标栏、候选窗与键区统一底色：避免输入态切换时背景色跳变引起闪屏
+  // 键区保持淡蓝底；图标栏/候选栏用系统底栏同色中性灰，便于和键区区分
   layerBase: color('#E5EAF3'),
   layerMiddle: color('#E5EAF3'),
   layerTop: color('#E5EAF3'),
-  statusBg: color('#E5EAF3'),
-  candidateBg: color('#E5EAF3'),
+  statusBg: color('#E3E4E6'),
+  candidateBg: color('#E3E4E6'),
   candidateFirstBg: color(''),
   candidateFg: color('#666666'),
   candidateFirstFg: color('#D75642'),
@@ -157,12 +157,12 @@ export const DAY_PALETTE: PaletteDef = {
 export const NIGHT_PALETTE: PaletteDef = {
   id: 'danran_night',
   dark: true,
-  // 夜间同样三处同色，消除图标栏/候选窗/键区色差与切换闪烁
+  // 夜间键区深蓝黑；图标栏/候选栏用系统底栏同色中性深灰，与键区拉开层次
   layerBase: color('#141925'),
   layerMiddle: color('#141925'),
   layerTop: color('#141925'),
-  statusBg: color('#141925'),
-  candidateBg: color('#141925'),
+  statusBg: color('#242424'),
+  candidateBg: color('#242424'),
   candidateFirstBg: color(''),
   candidateFg: color('#AAAAAA'),
   candidateFirstFg: color('#FFB5B0'),

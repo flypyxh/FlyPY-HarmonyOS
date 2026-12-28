@@ -181,15 +181,6 @@ function buildLetterRows(zh: boolean): RowDef[] {
     if (id === 'k_a') {
       r2[i].actions.swipeUp = act('editor', 'SELECT_ALL', 0);
       r2[i].actions.longPress = act('editor', 'SELECT_ALL', 0);
-    } else if (id === 'k_x') {
-      r2[i].actions.swipeUp = act('editor', 'CUT', 0);
-      r2[i].actions.longPress = act('editor', 'CUT', 0);
-    } else if (id === 'k_c') {
-      r2[i].actions.swipeUp = act('editor', 'COPY', 0);
-      r2[i].actions.longPress = act('editor', 'COPY', 0);
-    } else if (id === 'k_v') {
-      r2[i].actions.swipeUp = act('editor', 'PASTE', 0);
-      r2[i].actions.longPress = act('editor', 'PASTE', 0);
     }
   }
   const r3: KeyDef[] = [];
@@ -222,13 +213,23 @@ function buildLetterRows(zh: boolean): RowDef[] {
     r3.push(letterKey(R3[i], h3[i], down));
   }
   for (let i = 0; i < r3.length; i++) {
-    if (r3[i].id === 'k_z') {
+    const id = r3[i].id;
+    if (id === 'k_z') {
       if (zh) {
         // 中文 Ψ 通配符：送反引号进编码窗，由回车上屏
         r3[i].actions.swipeUp = act('char', '`', 0);
         r3[i].actions.longPress = act('char', '`', 0);
       }
       r3[i].actions.swipeDown = act('editor', 'TAB', 0);
+    } else if (id === 'k_x') {
+      r3[i].actions.swipeUp = act('editor', 'CUT', 0);
+      r3[i].actions.longPress = act('editor', 'CUT', 0);
+    } else if (id === 'k_c') {
+      r3[i].actions.swipeUp = act('editor', 'COPY', 0);
+      r3[i].actions.longPress = act('editor', 'COPY', 0);
+    } else if (id === 'k_v') {
+      r3[i].actions.swipeUp = act('editor', 'PASTE', 0);
+      r3[i].actions.longPress = act('editor', 'PASTE', 0);
     }
   }
   r3.push({

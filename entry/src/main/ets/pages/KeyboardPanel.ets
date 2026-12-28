@@ -21,6 +21,8 @@ const EMPTY_FRAME: FlypyFrame = {
 };
 
 const HIDE_ITEM: TopBarItem = { id: 'hide', label: '隐藏', icon: 'hide' };
+/** 英文 shift 双击进入大写锁定的间隔：放宽到 500ms，避免连击过紧难以触发 */
+const SHIFT_DOUBLE_TAP_MS: number = 500;
 /** 与系统底栏切换输入法图标 / 小艺图标中心对齐（距边 128px ≈ 42.7vp，按钮宽 44vp → margin 21vp） */
 const EDGE_ALIGN_MARGIN: number = 21;
 
@@ -48,7 +50,7 @@ interface SmartPunctArm {
 struct KeyboardPanel {
   @StorageLink('flypy_frame') frame: FlypyFrame = EMPTY_FRAME;
   @StorageLink('flypy_candidates') candidates: FlypyCandidateItem[] = [];
-  @StorageLink('flypy_chinese') chineseMode: boolean = true;
+  @StorageLink('flypy_chinese') @Watch('onChineseModeChange') chineseMode: boolean = true;
   @StorageLink('flypy_clipboard_items') clipItems: string[] = [];
   @StorageProp('flypy_dark') @Watch('onDarkChange') dark: boolean = false;
   @StorageProp('flypy_is_phone') isPhone: boolean = false;
@@ -63,7 +65,7 @@ struct KeyboardPanel {
   @StorageProp('flypy_pop_on') popOn: boolean = false;
   @State private palette: PaletteDef = DAY_PALETTE;
   @State private icons: TopIcons = DAY_ICONS;
-  @State private activeLayer: string = 'letter';
+  @State @Watch('onActiveLayerChange') private activeLayer: string = 'letter';
   @State private clipInput: string = '';
   @State private shiftLocked: boolean = false;
   @State private shiftOnce: boolean = false;
@@ -89,6 +91,23 @@ struct KeyboardPanel {
     this.palette = this.dark ? NIGHT_PALETTE : DAY_PALETTE;
     this.icons = this.dark ? NIGHT_ICONS : DAY_ICONS;
     console.warn(`[FlyPY] panel dark=${this.dark} palette=${this.palette.id}`);
+  }
+
+  /** 换层会重建 ForEach 键位，旧键抬起事件可能丢失，必须立即清按下态防高亮残留 */
+  private onActiveLayerChange(): void {
+    this.clearPressed();
+  }
+
+  /** 切回中文时解除英文大写锁定/临时大写，避免中文态继续按大写方式输出 */
+  private onChineseModeChange(): void {
+    this.clearPressed();
+    if (this.chineseMode) {
+      this.shiftLocked = false;
+      this.shiftOnce = false;
+      this.lastTapTime = 0;
+      this.lastTapId = '';
+      console.warn('[FlyPY] chinese mode reset shiftLocked/shiftOnce');
+    }
   }
 
   aboutToAppear(): void {
@@ -213,16 +232,34 @@ struct KeyboardPanel {
     }, 400);
   }
 
-  /** 按下高亮短时自动清除，避免长按/上滑后 pressedId 残留导致空格常亮 kgb_ax */
+  /** 手指落下立即置位按下态，使 _ax 高亮图片从按下到抬起全程渲染；2s 兜底防抬起事件丢失后常亮 */
   private markPressed(id: string): void {
     this.pressedId = id;
     if (this.pressedTimer >= 0) {
       clearTimeout(this.pressedTimer);
     }
     this.pressedTimer = setTimeout((): void => {
-      this.pressedId = '';
+      if (this.pressedId === id) {
+        this.pressedId = '';
+      }
       this.pressedTimer = -1;
-    }, 260);
+    }, 2000);
+  }
+
+  /** 松开/取消后延迟清除，保留短暂视觉反馈；仅清除仍属于本键的按下态，避免误清另一指 */
+  private releasePressed(id: string): void {
+    if (this.pressedId !== id) {
+      return;
+    }
+    if (this.pressedTimer >= 0) {
+      clearTimeout(this.pressedTimer);
+    }
+    this.pressedTimer = setTimeout((): void => {
+      if (this.pressedId === id) {
+        this.pressedId = '';
+      }
+      this.pressedTimer = -1;
+    }, 100);
   }
 
   private clearPressed(): void {
@@ -456,6 +493,8 @@ struct KeyboardPanel {
     if (this.shiftLocked) {
       this.shiftLocked = false;
       this.shiftOnce = false;
+      this.lastTapTime = 0;
+      this.lastTapId = '';
       this.feedback('abc');
       return;
     }
@@ -464,8 +503,10 @@ struct KeyboardPanel {
     this.feedback('Abc');
   }
 
-  /** shift 英文态双击（300ms 内）：进入大写锁定，再点回日常 */
+  /** shift 英文态双击（SHIFT_DOUBLE_TAP_MS 内）：进入大写锁定，再点回日常 */
   private onShiftEnglishDoubleTap(): void {
+    this.lastTapTime = 0;
+    this.lastTapId = '';
     this.shiftOnce = false;
     this.shiftLocked = !this.shiftLocked;
     this.feedback(this.shiftLocked ? 'ABC' : 'abc');
@@ -477,6 +518,10 @@ struct KeyboardPanel {
     }
     const isUpperSmart: boolean = action.kind === 'rawChar' && key.slot === 'letter' &&
       this.chineseMode && this.activeLayer === 'letter';
+    const changesLayout: boolean = action.kind === 'toggleChinese' || action.kind === 'layer' ||
+      action.kind === 'symbolLayer' || action.kind === 'theme' ||
+      action.kind === 'candidateMode' || action.kind === 'expand' ||
+      action.kind === 'clipboard';
     if (!isUpperSmart) {
       // press1 之后又有任何其它输入/动作，解除智能标点武装
       this.smartArm = undefined;
@@ -595,6 +640,9 @@ struct KeyboardPanel {
       default:
         break;
     }
+    if (changesLayout) {
+      this.clearPressed();
+    }
   }
 
   private switchLayer(name: string): void {
@@ -638,8 +686,8 @@ struct KeyboardPanel {
       this.runAction(key.actions.doubleTap, key);
       return;
     }
-    if (key.id === 'shift' && !this.chineseMode &&
-      this.lastTapId === 'shift' && now - this.lastTapTime <= 300) {
+    if (key.id === 'shift' && !this.chineseMode && !this.shiftLocked &&
+      this.lastTapId === 'shift' && now - this.lastTapTime <= SHIFT_DOUBLE_TAP_MS) {
       this.lastTapTime = 0;
       this.lastTapId = '';
       this.onShiftEnglishDoubleTap();
@@ -831,7 +879,7 @@ struct KeyboardPanel {
     }
   }
 
-  /** 上标符号靠右上显示；顶部留出内边距，保证落在键帽背景内且不贴上边缘 */
+  /** 上标符号靠右上显示；上边距使符号中心落在「字母上边缘」与「键帽背景上边缘」的中间 */
   @Builder
   private hintRow(text: string, p: PaintSpec, rightPad: number) {
     Row() {
@@ -839,7 +887,7 @@ struct KeyboardPanel {
     }
     .width('100%')
     .justifyContent(FlexAlign.End)
-    .padding({ top: 11, right: rightPad })
+    .padding({ top: 7.5, right: rightPad })
   }
 
   /** 上标独立叠在右上，主标签统一底部对齐，保证同排字符底边在一条水平线上 */
@@ -996,6 +1044,14 @@ struct KeyboardPanel {
     .backgroundColor(Color.Transparent)
     .layoutWeight(this.effectiveKey(key).weight)
     .height(this.layout.rowHeight)
+    .onTouch((event: TouchEvent): void => {
+      const id = this.effectiveKey(key).id;
+      if (event.type === TouchType.Down) {
+        this.markPressed(id);
+      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        this.releasePressed(id);
+      }
+    })
     .gesture(
       GestureGroup(GestureMode.Exclusive,
         LongPressGesture({ duration: 320, repeat: false })
@@ -1004,15 +1060,15 @@ struct KeyboardPanel {
             this.onLongPress(this.effectiveKey(key));
           })
           .onActionEnd((): void => {
-            this.clearPressed();
+            this.releasePressed(this.effectiveKey(key).id);
             this.stopRepeatDelete();
           })
           .onActionCancel((): void => {
-            this.clearPressed();
+            this.releasePressed(this.effectiveKey(key).id);
             this.stopRepeatDelete();
           }),
         PanGesture({ distance: 20 }).onActionEnd((e: GestureEvent): void => {
-          this.clearPressed();
+          this.releasePressed(this.effectiveKey(key).id);
           const dx = e.offsetX;
           const dy = e.offsetY;
           if (Math.abs(dx) > Math.abs(dy)) {
@@ -1021,7 +1077,7 @@ struct KeyboardPanel {
             this.onSwipe(this.effectiveKey(key), dy < 0 ? 'up' : 'down');
           }
         }).onActionCancel((): void => {
-          this.clearPressed();
+          this.releasePressed(this.effectiveKey(key).id);
           this.stopRepeatDelete();
         }),
         TapGesture({ count: 1 }).onAction((): void => {
@@ -1042,8 +1098,9 @@ struct KeyboardPanel {
             .fontColor(this.paintColor(this.palette.preeditFg))
             .margin({ left: 12, right: 6 })
         }
+        // 多渲染若干候选由可用宽度自然裁切：能显示几个就显示几个，右侧展开/收起键始终露出
         Row() {
-          ForEach(this.candidates.slice(0, 5), (item: FlypyCandidateItem, idx: number) => {
+          ForEach(this.candidates.slice(0, 10), (item: FlypyCandidateItem, idx: number) => {
             Row() {
               Text((idx + 1).toString())
                 .fontSize(16)
@@ -1061,6 +1118,7 @@ struct KeyboardPanel {
             }
             .alignItems(VerticalAlign.Center)
             .padding({ left: 6, right: 12 })
+            .flexShrink(0)
             .onClick(() => {
               WindCoreBridge.getInstance().selectCandidate(item.index);
             })
@@ -1069,6 +1127,8 @@ struct KeyboardPanel {
         }
         .justifyContent(FlexAlign.Start)
         .layoutWeight(1)
+        .clip(true)
+        .margin({ right: 12 })
         // 候选超过规定显示数 5：右侧 hide 位换 open 展开键
         if (this.candidates.length > 5) {
           this.topBarItem(TOP_EXPAND_ITEM)
@@ -1126,6 +1186,7 @@ struct KeyboardPanel {
     .height(this.layout.topHeight)
     .margin({ left: this.topBarMarginLeft(item.id), right: this.topBarMarginRight(item.id) })
     .justifyContent(FlexAlign.Center)
+    .flexShrink(0)
     .gesture(
       GestureGroup(GestureMode.Exclusive,
         LongPressGesture({ duration: 500, repeat: false }).onAction((): void => {
@@ -1326,10 +1387,11 @@ struct KeyboardPanel {
                 }
                 ForEach(row.keys, (key: KeyDef) => {
                   this.keyButton(key)
-                // 只让 shift 键随自身图标态重建；pressedId/popText 不得进 key，否则每次点击整键区重建闪屏
+                // shift 态随 shift 图标/字母大小写重建；pressedId/popText 不得进 key，否则每次点击整键区重建闪屏
                 }, (key: KeyDef) => this.palette.id + '_' + this.activeLayer + '_' +
                   key.id + '_' + this.chineseMode + '_' + this.punctSwap.toString() +
-                  (key.id === 'shift' ? '_' + this.shiftIcon() + '_' + this.shiftLabel() : ''))
+                  (key.id === 'shift' ? '_' + this.shiftIcon() + '_' + this.shiftLabel() : '') +
+                  (key.slot === 'letter' ? '_' + (this.shiftLocked || this.shiftOnce).toString() : ''))
                 if (row.tailWeight > 0) {
                   Row().layoutWeight(row.tailWeight)
                 }
