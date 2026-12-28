@@ -528,7 +528,7 @@ function buildFunctionRows(): RowDef[] {
 
 export const DEFAULT_LAYOUT: LayoutDef = {
   id: 'default_xh',
-  topHeight: 34,
+  topHeight: 44,
   rowHeight: 54,
   letterRows: buildLetterRows(true),
   letterRowsEn: buildLetterRows(false),

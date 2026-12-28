@@ -8,7 +8,7 @@ import nativeBridge, {
 } from 'libwind_harmony_napi.so';
 import { inputMethodEngine } from '@kit.IMEKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { Context } from '@kit.AbilityKit';
+import { Context, Want } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
@@ -58,6 +58,132 @@ const EMPTY_FRAME: FlypyFrame = {
   totalPages: 1
 };
 
+/**
+ * 31_vt.dict.yaml 中纯 config.set 词条（12 码 / 26 条）。
+ * 走「写盘 + 后台异步重载」，避免选词时同步全量重载把 IME 主线程卡住并收起键盘。
+ * 键为编码，值为「候选文本 → key=value 动作列表」。
+ */
+const VT_CONFIG_ACTIONS: Record<string, Record<string, string[]>> = {
+  'oak': {
+    "[启用暗库]": ["input.dual_lookup.enable=true"],
+    "[关闭]": ["input.dual_lookup.enable=false"],
+  },
+  'odp': {
+    "[四码后顶]": ["schema.codetable.auto_commit_at_full=false"],
+    "[自动上屏]": ["schema.codetable.auto_commit_at_full=true"],
+  },
+  'ofb': {
+    "[浮标]": ["ui.status.enabled=true"],
+    "[不显]": ["ui.status.enabled=false"],
+  },
+  'ohx': {
+    "[显示候选]": ["ui.candidate.hide_window=false"],
+    "[盲打]": ["ui.candidate.hide_window=true"],
+  },
+  'ohz': {
+    "[候选字号]": ["ui.candidate.font_size=0.0"],
+    "[20]": ["ui.candidate.font_size=20.0"],
+    "[22]": ["ui.candidate.font_size=22.0"],
+  },
+  'oiz': {
+    "[万能键查字]": ["schema.codetable.wildcard_single_only=true", "ui.candidate.grid_categories="],
+    "[+词]": ["schema.codetable.wildcard_single_only=false", "ui.candidate.grid_categories=all, single, phrase"],
+  },
+  'olx': {
+    "[启用联想]": ["input.dual_lookup.assoc_pos=1"],
+    "[关闭]": ["input.dual_lookup.assoc_pos=0"],
+  },
+  'oqm': {
+    "[四码空码清]": ["schema.codetable.clear_on_empty_max=true"],
+    "[不清]": ["schema.codetable.clear_on_empty_max=false"],
+  },
+  'oqr': {
+    "[嵌入编码]": ["ui.candidate.preedit_display=app_inline"],
+    "[嵌入首选]": ["ui.candidate.preedit_display=word_inline"],
+    "[传统]": ["ui.candidate.preedit_display=candidate_inline"],
+  },
+  'osz': {
+    "[数字标点]": ["input.punct.smart_after_digit=true"],
+    "[关闭]": ["input.punct.smart_after_digit=false"],
+  },
+  'ovk': {
+    "[展开行2]": ["ui.candidate.grid_expand=true", "ui.candidate.grid_rows=2"],
+    "[4]": ["ui.candidate.grid_expand=true", "ui.candidate.grid_rows=4"],
+  },
+  'ovn': {
+    "[智能标点]": ["input.symbol.smart_mode=true"],
+    "[关闭]": ["input.symbol.smart_mode=false"],
+  },
+};
+
+function vtConfigActions(code: string, text: string): string[] {
+  const byText: Record<string, string[]> | undefined = VT_CONFIG_ACTIONS[code];
+  if (byText === undefined) {
+    return [];
+  }
+  const found: string[] | undefined = byText[text];
+  return found === undefined ? [] : found;
+}
+
+/**
+ * 31_vt.dict.yaml 中 platform=harmonyos 的鸿蒙渠道动作（19 条 / 12 码）。
+ * 由 gen_harmony_vt.py 从 vt 定义自动生成，与词库严格一一对应。
+ */
+const VT_HARMONY_ACTIONS: Record<string, Record<string, string[]>> = {
+  'oej': {
+    "+<二简次选>": ["SchemaDictSet:ej=on"],
+    "[关闭]": ["SchemaDictSet:ej=off"],
+  },
+  'oif': {
+    "[拆分练习]": ["OpenUrl:https://flypy.cc/if"],
+  },
+  'oiq': {
+    "[重启服务]": ["ReloadAsync"],
+    "[重建缓存]": ["ReloadAsync"],
+  },
+  'ojj': {
+    "[初学]": ["SchemaDictSet:qmc=on,qmz=on,upz=on"],
+    "[常规]": ["SchemaDictSet:qmc=on,qmz=off,upz=off"],
+    "[熟手]": ["SchemaDictSet:qmc=off,qmz=off,upz=off"],
+  },
+  'oqf': {
+    "[关闭]": ["SchemaSet:engine.codetable.split_input=false"],
+    "[切分模式]": ["SchemaSet:engine.codetable.split_input=true"],
+  },
+  'orm': {
+    "[入门]": ["OpenUrl:https://flypy.cc/help/#/pc"],
+  },
+  'ovj': {
+    "[关闭]": ["SchemaSet:engine.codetable.sentence_input=false", "SchemaDictSet:xz=off"],
+    "[整句模式]": ["SchemaSet:engine.codetable.sentence_input=true", "SchemaDictSet:xz=on"],
+  },
+  'owm': {
+    "完美：切分+暗库": ["ConfigSet:input.dual_lookup.enable=true", "SchemaSet:engine.codetable.split_input=true"],
+  },
+  'ozy': {
+    "[关闭自用词库]": ["SchemaDictSet:yh=off"],
+    "[启用]": ["SchemaDictSet:yh=on"],
+  },
+  'xhgw': {
+    "[小鹤官网]": ["OpenUrl:https://flypy.cc"],
+  },
+  'xhrm': {
+    "[小鹤入门]": ["OpenUrl:https://flypy.cc/help"],
+  },
+  'xhwp': {
+    "[小鹤网盘]": ["OpenUrl:http://flypy.ysepan.com"],
+  },
+};
+
+function vtHarmonyActions(code: string, text: string): string[] {
+  const byText: Record<string, string[]> | undefined = VT_HARMONY_ACTIONS[code];
+  if (byText === undefined) {
+    return [];
+  }
+  const found: string[] | undefined = byText[text];
+  return found === undefined ? [] : found;
+}
+
 /** 唯一负责把 native C ABI 与 IMEKit InputClient 连接起来的桥接层。 */
 export class WindCoreBridge {
   private static readonly INSTANCE: WindCoreBridge = new WindCoreBridge();
@@ -71,6 +197,7 @@ export class WindCoreBridge {
     return WindCoreBridge.floatingPanel;
   }
   private core?: HarmonyCore;
+  private appContext?: Context;
   private client?: inputMethodEngine.InputClient;
   private pendingClient?: inputMethodEngine.InputClient;
   private initializing: boolean = false;
@@ -92,6 +219,9 @@ export class WindCoreBridge {
       return;
     }
     this.initializing = true;
+    if (context !== undefined) {
+      this.appContext = context;
+    }
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
     AppStorage.setOrCreate<boolean>('flypy_chinese', true);
@@ -488,6 +618,44 @@ export class WindCoreBridge {
     if (this.core === undefined) {
       return;
     }
+    const frame: FlypyFrame | undefined = AppStorage.get<FlypyFrame>('flypy_frame');
+    const cands: FlypyCandidateItem[] | undefined = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
+    const picked: FlypyCandidateItem | undefined = cands === undefined
+      ? undefined
+      : cands.find((item: FlypyCandidateItem): boolean => item.index === index);
+    if (frame !== undefined && picked !== undefined) {
+      const actions: string[] = vtConfigActions(frame.preedit, picked.text);
+      if (actions.length > 0) {
+        for (let i = 0; i < actions.length; i++) {
+          this.runCommandResult('ConfigSet:' + actions[i]);
+        }
+        this.clearCode(frame.preedit.length);
+        this.runCommandResult('ConfigReloadAsync');
+        console.info(`[FlyPY] config.set async applied: ${actions.join('; ')}`);
+        return;
+      }
+      const harmonyActions: string[] = vtHarmonyActions(frame.preedit, picked.text);
+      if (harmonyActions.length > 0) {
+        let needReload: boolean = false;
+        for (let i = 0; i < harmonyActions.length; i++) {
+          const act: string = harmonyActions[i];
+          if (act.startsWith('OpenUrl:')) {
+            this.openUrl(act.slice('OpenUrl:'.length));
+          } else if (act === 'ReloadAsync') {
+            needReload = true;
+          } else {
+            this.runCommandResult(act);
+            needReload = true;
+          }
+        }
+        this.clearCode(frame.preedit.length);
+        if (needReload) {
+          this.runCommandResult('ConfigReloadAsync');
+        }
+        console.info(`[FlyPY] harmony vt applied: ${harmonyActions.join('; ')}`);
+        return;
+      }
+    }
     this.applyResult(nativeBridge.selectCandidate(this.core, index));
   }
 
@@ -572,6 +740,21 @@ export class WindCoreBridge {
   /** 次选 / 三选：position 0=次选(1)，1=三选(2) */
   selectCandidateAt(position: number): void {
     this.selectCandidate(position + 1);
+  }
+
+  /** 鸿蒙渠道 open()：拉起系统浏览器打开 URL。 */
+  private openUrl(url: string): void {
+    const ctx: Context | undefined = this.appContext;
+    if (ctx === undefined) {
+      console.error(`[FlyPY] openUrl: no context for ${url}`);
+      return;
+    }
+    const want: Want = { uri: url };
+    ctx.startAbility(want).then(() => {
+      console.info(`[FlyPY] openUrl ok: ${url}`);
+    }).catch((err: BusinessError) => {
+      console.error(`[FlyPY] openUrl failed: ${url} code=${err.code} msg=${err.message}`);
+    });
   }
 
   /** 直通命令实测入口：返回 core 原始结果字符串 */

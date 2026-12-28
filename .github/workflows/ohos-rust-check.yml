@@ -96,6 +96,8 @@ jobs:
           sed -i 's/^diydata_dir = .*/diydata_dir = ""/' "$RAW/config.toml"
           grep -A1 '^\[mobile\.association\]' "$RAW/config.toml" | grep -q 'kind = "off"'
           grep -q '^diydata_dir = ""' "$RAW/config.toml"
+          # 鸿蒙渠道直通词库：桌面宿主词条标 desktop，可行项追加 harmonyos 行
+          python3 scripts/gen_harmony_vt.py "$RAW/schemas/flypy/31_vt.dict.yaml" "$RAW/schemas/flypy/31_vt.dict.yaml" /tmp/vt_harmony_actions.txt
           # 生成 rawfile 清单供 ensureBundledData 递归释放（放 rawfile 根，不污染 data 目录）。
           (cd entry/src/main/resources/rawfile && find data -type f | LC_ALL=C sort > data_filelist.txt)
           echo "data files: $(wc -l < entry/src/main/resources/rawfile/data_filelist.txt)"

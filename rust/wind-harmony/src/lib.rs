@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde::Serialize;
+use wind_mobile::config_api::ConfigValue;
 use wind_mobile::{
     CandidateFrame, CandidateWindow as CoreCandidateWindow, EditOp as CoreEditOp, InputStatus as CoreStatus,
     KeyOutcome, KeySource, MobileCommand, MobileCore, MobileEventSink, PressKey,
@@ -281,6 +282,23 @@ unsafe fn core_from_handle<'a>(handle: *mut c_void) -> Option<&'a Arc<MobileCore
     Some(&*(handle as *const Arc<MobileCore>))
 }
 
+/// 把 `config.set` 的字符串值转成强类型 ConfigValue（与 cfg 注册表校验配合）。
+fn parse_config_value(raw: &str) -> ConfigValue {
+    if raw == "true" {
+        return ConfigValue::Bool(true);
+    }
+    if raw == "false" {
+        return ConfigValue::Bool(false);
+    }
+    if let Ok(v) = raw.parse::<i64>() {
+        return ConfigValue::Int(v);
+    }
+    if let Ok(v) = raw.parse::<f64>() {
+        return ConfigValue::Float(v);
+    }
+    ConfigValue::Str(raw.to_string())
+}
+
 fn parse_command(cmd: &str) -> Option<MobileCommand> {
     match cmd {
         "English" => Some(MobileCommand::English),
@@ -486,6 +504,59 @@ pub unsafe extern "C" fn wind_harmony_run_command(
         let Some(cmd) = cstr_to_string(command) else {
             return error_json("null command".to_string());
         };
+        // 直通词条的 config.set 动作改走「只写盘 + 后台异步重载」：
+        // 避免候选点击的 FFI 主线程被全量配置重载阻塞数秒，导致 IME 收起。
+        if let Some(spec) = cmd.strip_prefix("ConfigSet:") {
+            let Some((key, val)) = spec.split_once('=') else {
+                return error_json(format!("ConfigSet 需要 key=value: {cmd}"));
+            };
+            return match core.config_set(key, parse_config_value(val)) {
+                Ok(()) => to_c_json(serde_json::json!({ "ok": true })),
+                Err(e) => error_json(e),
+            };
+        }
+        // 方案级设置（如 engine.codetable.split_input / sentence_input）：
+        // 走 MobileCore::set_schema_setting，落到 schema_overrides/flypy.toml 并使方案引擎失效。
+        if let Some(spec) = cmd.strip_prefix("SchemaSet:") {
+            let Some((key, val)) = spec.split_once('=') else {
+                return error_json(format!("SchemaSet 需要 key=value: {cmd}"));
+            };
+            return match core.set_schema_setting("flypy", key, Some(val)) {
+                Ok(()) => to_c_json(serde_json::json!({ "ok": true })),
+                Err(e) => error_json(e),
+            };
+        }
+        // 扩展词库开关（qmc/qmz/upz/ej/yh/xz 等）：走 MobileCore::set_schema_dict_enabled。
+        if let Some(spec) = cmd.strip_prefix("SchemaDictSet:") {
+            for item in spec.split(',') {
+                let Some((id, state)) = item.split_once('=') else {
+                    return error_json(format!("SchemaDictSet 需要 id=on|off: {item}"));
+                };
+                let on = match state {
+                    "on" | "true" | "1" => true,
+                    "off" | "false" | "0" => false,
+                    _ => return error_json(format!("SchemaDictSet 非法状态: {item}")),
+                };
+                if let Err(e) = core.set_schema_dict_enabled("flypy", id, on) {
+                    return error_json(e);
+                }
+            }
+            return to_c_json(serde_json::json!({ "ok": true }));
+        }
+        if cmd == "ConfigReloadAsync" {
+            let core = Arc::clone(core);
+            let spawned = std::thread::Builder::new()
+                .name("flypy-cfg-reload".into())
+                .spawn(move || {
+                    let _ = catch_unwind(AssertUnwindSafe(|| {
+                        core.run_command(MobileCommand::ReloadConfig);
+                    }));
+                });
+            return match spawned {
+                Ok(_) => to_c_json(serde_json::json!({ "ok": true })),
+                Err(e) => error_json(format!("spawn reload failed: {e}")),
+            };
+        }
         match parse_command(&cmd) {
             Some(cmd) => {
                 core.run_command(cmd);

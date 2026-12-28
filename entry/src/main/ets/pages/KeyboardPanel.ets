@@ -21,8 +21,13 @@ const EMPTY_FRAME: FlypyFrame = {
 };
 
 const HIDE_ITEM: TopBarItem = { id: 'hide', label: '隐藏', icon: 'hide' };
-/** 英文 shift 双击进入大写锁定的间隔：放宽到 500ms，避免连击过紧难以触发 */
-const SHIFT_DOUBLE_TAP_MS: number = 500;
+/** 英文 shift 双击进入大写锁定的间隔：按鹤大要求放宽到 2000ms */
+const SHIFT_DOUBLE_TAP_MS: number = 2000;
+
+/** @Builder 按引用传递按下态，驱动键帽 _ax 背景局部刷新 */
+interface PressedState {
+  pressedId: string;
+}
 /** 与系统底栏切换输入法图标 / 小艺图标中心对齐（距边 128px ≈ 42.7vp，按钮宽 44vp → margin 21vp） */
 const EDGE_ALIGN_MARGIN: number = 21;
 
@@ -82,7 +87,6 @@ struct KeyboardPanel {
   private lastGesture: string = 'tap';
   private smartArm?: SmartPunctArm;
   private popTimer: number = -1;
-  private pressedTimer: number = -1;
   private repeatTimer: number = -1;
   private soundPool?: media.SoundPool;
   private soundIds: Record<string, number> = {};
@@ -137,10 +141,6 @@ struct KeyboardPanel {
     if (this.popTimer >= 0) {
       clearTimeout(this.popTimer);
       this.popTimer = -1;
-    }
-    if (this.pressedTimer >= 0) {
-      clearTimeout(this.pressedTimer);
-      this.pressedTimer = -1;
     }
     if (this.suppressTimer >= 0) {
       clearTimeout(this.suppressTimer);
@@ -232,42 +232,21 @@ struct KeyboardPanel {
     }, 400);
   }
 
-  /** 手指落下立即置位按下态，使 _ax 高亮图片从按下到抬起全程渲染；2s 兜底防抬起事件丢失后常亮 */
+  /** 手指落下立即置位按下态，使 _ax 高亮图片从按下到抬起全程渲染 */
   private markPressed(id: string): void {
     this.pressedId = id;
-    if (this.pressedTimer >= 0) {
-      clearTimeout(this.pressedTimer);
-    }
-    this.pressedTimer = setTimeout((): void => {
-      if (this.pressedId === id) {
-        this.pressedId = '';
-      }
-      this.pressedTimer = -1;
-    }, 2000);
   }
 
-  /** 松开/取消后延迟清除，保留短暂视觉反馈；仅清除仍属于本键的按下态，避免误清另一指 */
+  /** 松开/取消时同步清除仍属于本键的按下态，避免误清另一指 */
   private releasePressed(id: string): void {
-    if (this.pressedId !== id) {
-      return;
+    if (this.pressedId === id) {
+      this.pressedId = '';
     }
-    if (this.pressedTimer >= 0) {
-      clearTimeout(this.pressedTimer);
-    }
-    this.pressedTimer = setTimeout((): void => {
-      if (this.pressedId === id) {
-        this.pressedId = '';
-      }
-      this.pressedTimer = -1;
-    }, 100);
   }
 
+  /** 动作完成/状态重建前同步清除；不依赖 setTimeout，避免面板线程定时器回调不刷新 UI 导致高亮常驻 */
   private clearPressed(): void {
     this.pressedId = '';
-    if (this.pressedTimer >= 0) {
-      clearTimeout(this.pressedTimer);
-      this.pressedTimer = -1;
-    }
   }
 
   private paintColor(p: PaintSpec): string {
@@ -564,7 +543,13 @@ struct KeyboardPanel {
         break;
       case 'code':
         if (action.value === 'space') {
-          bridge.press(1, 0, 0, 0);
+          // 鸿蒙打包副本 [mobile.association] space_commits=false，核心在联想态不消费空格；
+          // 宿主在「联想输入」态直接选联想首选，避免空格只上屏空白。
+          if (this.frame.preedit === '联想输入' && this.candidates.length > 0) {
+            bridge.selectCandidate(0);
+          } else {
+            bridge.press(1, 0, 0, 0);
+          }
           this.shiftOnce = false;
         } else if (action.value === 'backspace') {
           bridge.press(2, 0, 0, 0);
@@ -842,14 +827,14 @@ struct KeyboardPanel {
     return resolveSlot(this.palette, ek.id, ek.slot);
   }
 
-  private bgOfKey(key: KeyDef): PaintSpec {
+  private bgOfKey(key: KeyDef, pressedId: string): PaintSpec {
     const p = this.slotOfKey(key);
-    return this.pressedId === this.effectiveKey(key).id ? p.pressedBg : p.bg;
+    return pressedId === this.effectiveKey(key).id ? p.pressedBg : p.bg;
   }
 
-  private fgOfKey(key: KeyDef): PaintSpec {
+  private fgOfKey(key: KeyDef, pressedId: string): PaintSpec {
     const p = this.slotOfKey(key);
-    return this.pressedId === this.effectiveKey(key).id ? p.pressedFg : p.fg;
+    return pressedId === this.effectiveKey(key).id ? p.pressedFg : p.fg;
   }
 
   private hideKeyboard(): void {
@@ -892,7 +877,7 @@ struct KeyboardPanel {
 
   /** 上标独立叠在右上，主标签统一底部对齐，保证同排字符底边在一条水平线上 */
   @Builder
-  private keyFace(key: KeyDef) {
+  private keyFace(key: KeyDef, pressedId: string) {
     Stack() {
       if (this.effectiveKey(key).hint.length > 0) {
         Column() {
@@ -904,7 +889,7 @@ struct KeyboardPanel {
         .justifyContent(FlexAlign.Start)
       }
       Column() {
-        this.foreground(this.keyFaceLabel(key), this.fgOfKey(key), false)
+        this.foreground(this.keyFaceLabel(key), this.fgOfKey(key, pressedId), false)
       }
       .width('100%')
       .height('100%')
@@ -964,7 +949,7 @@ struct KeyboardPanel {
         .objectFit(ImageFit.Contain)
     } else {
       Text(label)
-        .fontSize(size > 30 ? 21 : (size > 28 ? 19 : 16))
+        .fontSize(size > 30 ? 24 : (size > 28 ? 22 : 20))
         .fontColor(this.paintColor(this.palette.slots.letter.fg))
         .fontFamily('HarmonyOS Sans')
         .fontWeight(FontWeight.Medium)
@@ -981,14 +966,14 @@ struct KeyboardPanel {
   }
 
   @Builder
-  private keyButton(key: KeyDef) {
+  private keyButton(key: KeyDef, pressedState: PressedState) {
     Button() {
       Stack({ alignContent: Alignment.Center }) {
-        this.paintLayer(this.bgOfKey(key))
+        this.paintLayer(this.bgOfKey(key, pressedState.pressedId))
         if (this.activeLayer === 'num' && this.candidates.length > 0 && key.id === 'num_close') {
-          this.candidateKeyLabel('2', this.fgOfKey(key))
+          this.candidateKeyLabel('2', this.fgOfKey(key, pressedState.pressedId))
         } else if (this.activeLayer === 'num' && this.candidates.length > 0 && key.id === 'num_dy') {
-          this.candidateKeyLabel('1', this.fgOfKey(key))
+          this.candidateKeyLabel('1', this.fgOfKey(key, pressedState.pressedId))
         } else if (this.activeLayer === 'num' && key.id === 'num_dy') {
           this.keyIcon(iconOf(this.icons, 'dy'), key.label)
         } else if (key.label === '返回' && key.slot === 'function') {
@@ -1000,10 +985,10 @@ struct KeyboardPanel {
         } else if (this.activeLayer === 'letter' && this.effectiveKey(key).id === 'shift') {
           this.keyIcon(this.shiftIcon(), this.shiftLabel())
         } else if (this.activeLayer === 'letter' && this.effectiveKey(key).id === 'num') {
-          this.foreground('ϟ12', this.fgOfKey(key), false)
+          this.foreground('ϟ12', this.fgOfKey(key, pressedState.pressedId), false)
         } else if (this.activeLayer === 'letter' &&
           (this.effectiveKey(key).id === 'period' || this.effectiveKey(key).id === 'comma')) {
-          this.keyFace(key)
+          this.keyFace(key, pressedState.pressedId)
         } else if (this.activeLayer === 'letter' && this.effectiveKey(key).id === 'space') {
           Stack({ alignContent: Alignment.Center }) {
             // 前景图可选，与右上角「中文 / EN」状态独立显示，二者不是互换关系
@@ -1025,9 +1010,9 @@ struct KeyboardPanel {
           .width('100%')
           .height('100%')
         } else {
-          this.keyFace(key)
+          this.keyFace(key, pressedState.pressedId)
         }
-        if (this.popText.length > 0 && this.pressedId === this.effectiveKey(key).id) {
+        if (this.popText.length > 0 && pressedState.pressedId === this.effectiveKey(key).id) {
           Text(this.popText)
             .fontSize(28)
             .fontColor('#FFFFFF')
@@ -1042,6 +1027,7 @@ struct KeyboardPanel {
     }
     .padding(0)
     .backgroundColor(Color.Transparent)
+    .stateEffect(false)
     .layoutWeight(this.effectiveKey(key).weight)
     .height(this.layout.rowHeight)
     .onTouch((event: TouchEvent): void => {
@@ -1056,7 +1042,6 @@ struct KeyboardPanel {
       GestureGroup(GestureMode.Exclusive,
         LongPressGesture({ duration: 320, repeat: false })
           .onAction((): void => {
-            this.markPressed(this.effectiveKey(key).id);
             this.onLongPress(this.effectiveKey(key));
           })
           .onActionEnd((): void => {
@@ -1081,7 +1066,8 @@ struct KeyboardPanel {
           this.stopRepeatDelete();
         }),
         TapGesture({ count: 1 }).onAction((): void => {
-          this.markPressed(this.effectiveKey(key).id);
+          // 点击会消耗 shiftOnce 并重建字母键，必须在动作前同步清按下态，防止高亮残留
+          this.clearPressed();
           this.onTap(this.effectiveKey(key));
         })
       )
@@ -1145,6 +1131,7 @@ struct KeyboardPanel {
     }
     .width('100%')
     .height(this.layout.topHeight)
+    .alignItems(VerticalAlign.Center)
     .backgroundColor(this.paintColor(this.frame.preedit.length > 0 ? this.palette.candidateBg : this.palette.statusBg))
   }
 
@@ -1386,7 +1373,8 @@ struct KeyboardPanel {
                   Row().layoutWeight(row.leadWeight)
                 }
                 ForEach(row.keys, (key: KeyDef) => {
-                  this.keyButton(key)
+                  // 按引用传 pressedId，使 @Builder 在按下/抬起时局部刷新 _ax 背景而不重建键位
+                  this.keyButton(key, { pressedId: this.pressedId })
                 // shift 态随 shift 图标/字母大小写重建；pressedId/popText 不得进 key，否则每次点击整键区重建闪屏
                 }, (key: KeyDef) => this.palette.id + '_' + this.activeLayer + '_' +
                   key.id + '_' + this.chineseMode + '_' + this.punctSwap.toString() +
