@@ -831,7 +831,7 @@ struct KeyboardPanel {
     }
   }
 
-  /** 上标符号靠右上显示；数字键盘内边距加大，避免贴右边沿 */
+  /** 上标符号靠右上显示；顶部留出内边距，保证落在键帽背景内且不贴上边缘 */
   @Builder
   private hintRow(text: string, p: PaintSpec, rightPad: number) {
     Row() {
@@ -839,7 +839,7 @@ struct KeyboardPanel {
     }
     .width('100%')
     .justifyContent(FlexAlign.End)
-    .padding({ right: rightPad })
+    .padding({ top: 11, right: rightPad })
   }
 
   /** 上标独立叠在右上，主标签统一底部对齐，保证同排字符底边在一条水平线上 */
@@ -861,7 +861,7 @@ struct KeyboardPanel {
       .width('100%')
       .height('100%')
       .justifyContent(FlexAlign.End)
-      .padding({ bottom: 8 })
+      .padding({ bottom: 12 })
     }
     .width('100%')
     .height('100%')
@@ -1120,7 +1120,7 @@ struct KeyboardPanel {
   @Builder
   private topBarItem(item: TopBarItem) {
     Row() {
-      this.iconOrText(this.topBarIcon(item.id), this.topBarLabel(item.id, item.label), 34)
+      this.iconOrText(this.topBarIcon(item.id), this.topBarLabel(item.id, item.label), 28)
     }
     .width(item.id === 'cn' ? 52 : 44)
     .height(this.layout.topHeight)
