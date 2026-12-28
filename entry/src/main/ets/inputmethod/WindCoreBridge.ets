@@ -6,7 +6,7 @@ import nativeBridge, {
   InputStatus,
   EditOp
 } from 'libwind_harmony_napi.so';
-import { inputMethodEngine } from '@kit.IMEKit';
+import { inputMethodEngine, InputMethodExtensionContext } from '@kit.IMEKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Context, Want } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -197,7 +197,7 @@ export class WindCoreBridge {
     return WindCoreBridge.floatingPanel;
   }
   private core?: HarmonyCore;
-  private appContext?: Context;
+  private appContext?: InputMethodExtensionContext;
   private client?: inputMethodEngine.InputClient;
   private pendingClient?: inputMethodEngine.InputClient;
   private initializing: boolean = false;
@@ -220,7 +220,7 @@ export class WindCoreBridge {
     }
     this.initializing = true;
     if (context !== undefined) {
-      this.appContext = context;
+      this.appContext = context as InputMethodExtensionContext;
     }
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
@@ -744,7 +744,7 @@ export class WindCoreBridge {
 
   /** 鸿蒙渠道 open()：拉起系统浏览器打开 URL。 */
   private openUrl(url: string): void {
-    const ctx: Context | undefined = this.appContext;
+    const ctx: InputMethodExtensionContext | undefined = this.appContext;
     if (ctx === undefined) {
       console.error(`[FlyPY] openUrl: no context for ${url}`);
       return;
