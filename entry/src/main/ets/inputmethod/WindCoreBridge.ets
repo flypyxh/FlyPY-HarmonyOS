@@ -11,6 +11,11 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { Context } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
+import { preferences } from '@kit.ArkData';
+
+const CLIP_STORE_NAME: string = 'flypy_clipboard';
+const CLIP_STORE_KEY: string = 'clipboard_items';
+const CLIP_MAX_ITEMS: number = 20;
 
 export interface FlypyFrame {
   preedit: string;
@@ -66,6 +71,9 @@ export class WindCoreBridge {
   private lastCommit: string = '';
   private deletedText: string = '';
   private deletedLineText: string = '';
+  /** 自有剪贴板历史（preferences 本地持久化，无受限权限） */
+  private clipPrefs?: preferences.Preferences;
+  private clipItems: string[] = [];
 
   static getInstance(): WindCoreBridge {
     return WindCoreBridge.INSTANCE;
@@ -79,6 +87,7 @@ export class WindCoreBridge {
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
     AppStorage.setOrCreate<boolean>('flypy_chinese', true);
+    AppStorage.setOrCreate<string[]>('flypy_clipboard_items', []);
     const startCore = (): void => {
       const created = nativeBridge.createCore(
         filesDir + '/data',
@@ -102,6 +111,9 @@ export class WindCoreBridge {
         // 诊断快照失败不影响输入
       }
       this.initializing = false;
+      if (context !== undefined) {
+        this.initClipboard(context);
+      }
       if (this.pendingClient !== undefined) {
         const pending = this.pendingClient;
         this.pendingClient = undefined;
@@ -662,6 +674,86 @@ export class WindCoreBridge {
     } catch (_err) {
       client.deleteForward(1);
     }
+  }
+
+  /** 加载自有剪贴板历史；不读系统剪贴板，无受限权限依赖。 */
+  private async initClipboard(context: Context): Promise<void> {
+    try {
+      this.clipPrefs = await preferences.getPreferences(context, { name: CLIP_STORE_NAME });
+      const raw = await this.clipPrefs.get(CLIP_STORE_KEY, '[]') as string;
+      const parsed = JSON.parse(raw) as string[];
+      const clean: string[] = [];
+      for (let i = 0; i < parsed.length && clean.length < CLIP_MAX_ITEMS; i++) {
+        if (typeof parsed[i] === 'string' && parsed[i].length > 0) {
+          clean.push(parsed[i]);
+        }
+      }
+      this.clipItems = clean;
+    } catch (err) {
+      console.error(`[FlyPY] initClipboard failed: ${JSON.stringify(err)}`);
+      this.clipItems = [];
+    }
+    AppStorage.setOrCreate<string[]>('flypy_clipboard_items', this.clipItems.slice());
+  }
+
+  private async flushClipboard(): Promise<void> {
+    AppStorage.setOrCreate<string[]>('flypy_clipboard_items', this.clipItems.slice());
+    if (this.clipPrefs === undefined) {
+      return;
+    }
+    try {
+      await this.clipPrefs.put(CLIP_STORE_KEY, JSON.stringify(this.clipItems));
+      await this.clipPrefs.flush();
+    } catch (err) {
+      console.error(`[FlyPY] flushClipboard failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  clipboardItems(): string[] {
+    return this.clipItems.slice();
+  }
+
+  /** 新增条目：同内容去重并置顶，最多 20 条按时间淘汰。 */
+  async addClipboardItem(text: string): Promise<void> {
+    const t = text.trim();
+    if (t.length === 0) {
+      return;
+    }
+    const next: string[] = [t];
+    for (let i = 0; i < this.clipItems.length && next.length < CLIP_MAX_ITEMS; i++) {
+      if (this.clipItems[i] !== t) {
+        next.push(this.clipItems[i]);
+      }
+    }
+    this.clipItems = next;
+    await this.flushClipboard();
+  }
+
+  async deleteClipboardItem(index: number): Promise<void> {
+    if (index < 0 || index >= this.clipItems.length) {
+      return;
+    }
+    const next: string[] = [];
+    for (let i = 0; i < this.clipItems.length; i++) {
+      if (i !== index) {
+        next.push(this.clipItems[i]);
+      }
+    }
+    this.clipItems = next;
+    await this.flushClipboard();
+  }
+
+  async clearClipboardItems(): Promise<void> {
+    this.clipItems = [];
+    await this.flushClipboard();
+  }
+
+  /** 剪贴板条目上屏：先清编码残影，再直通插入文本。 */
+  insertClipboardText(text: string): void {
+    this.clearPreview();
+    AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
+    AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+    this.insertTextRaw(text);
   }
 
   version(): string {

@@ -15,10 +15,20 @@ export type KeySlot =
 
 export type GestureKind =
   | 'char'
+  /** 固定字符直通上屏，不进 core 智能标点 */
+  | 'rawChar'
+  /** 辅键盘/表情符号上屏（点击回主键盘、长按或上滑锁定本页） */
+  | 'symbolChar'
+  /** 成对符号一次上屏、光标居中（点击回主键盘、长按或上滑锁定本页） */
+  | 'pair'
   | 'punct'
   | 'code'
   | 'candidate'
+  /** 直接按候选原生序号上屏（0=首选，1=次选） */
+  | 'candidatePick'
   | 'layer'
+  /** 由主键盘下滑进入辅键盘，value=层 id */
+  | 'symbolLayer'
   | 'shift'
   | 'theme'
   | 'candidateMode'
@@ -33,18 +43,23 @@ export type GestureKind =
   | 'restoreDelete'
   | 'moveCursor'
   | 'toggleChinese'
+  /** 便捷功能引导入口占位（金额计算/日期等后续接） */
+  | 'convenience'
+  /** 打开自有剪贴板历史面板 */
+  | 'clipboard'
   | 'none';
 
 export interface GestureAction {
   kind: GestureKind;
   /** 字符、命令字、层名、编辑动作名、候选序号、光标步长等 */
   value: string;
-  /** punct 有候选时的候选序号（0=次选，1=三选） */
+  /** punct 有候选时的阈值（2=句号需≥2候选选次选，3=逗号需≥3候选选三选） */
   alt: number;
 }
 
 export interface KeyActions {
   tap?: GestureAction;
+  doubleTap?: GestureAction;
   swipeUp?: GestureAction;
   longPress?: GestureAction;
   swipeDown?: GestureAction;
@@ -73,7 +88,13 @@ export interface LayoutDef {
   topHeight: number;
   rowHeight: number;
   letterRows: RowDef[];
+  letterRowsEn: RowDef[];
   numRows: RowDef[];
+  zhSymbolRows: RowDef[];
+  enSymbolRows: RowDef[];
+  emojiRows: RowDef[];
+  specialRows: RowDef[];
+  functionRows: RowDef[];
   bottomVisibleOnPhone: boolean;
 }
 
@@ -81,7 +102,7 @@ function act(kind: GestureKind, value: string, alt: number): GestureAction {
   return { kind: kind, value: value, alt: alt };
 }
 
-function letterKey(ch: string, hint: string): KeyDef {
+function letterKey(ch: string, hint: string, down: GestureAction | undefined): KeyDef {
   return {
     id: 'k_' + ch,
     slot: 'letter',
@@ -90,8 +111,9 @@ function letterKey(ch: string, hint: string): KeyDef {
     hint: hint,
     actions: {
       tap: act('char', ch, 0),
-      swipeUp: act('char', hint, 0),
-      longPress: act('char', hint, 0)
+      swipeUp: act('rawChar', hint, 0),
+      longPress: act('rawChar', hint, 0),
+      swipeDown: down
     }
   };
 }
@@ -100,17 +122,23 @@ const R1: string[] = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'];
 const R2: string[] = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];
 const R3: string[] = ['z', 'x', 'c', 'v', 'b', 'n', 'm'];
 const H1: string[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
-const H2: string[] = ['☑', '*', '/', ';', '!', '-', '#', '+', '@'];
-const H3: string[] = ['♀', '✂', '□', '▫', '_', '\\', ':'];
+/** 中文上档：全选 + 混合中英文标点 */
+const H2_CN: string[] = ['☑', '*', '/', '；', '！', '-', '#', '+', '@'];
+const H3_CN: string[] = ['Ψ', '✁', '❐', '▣', '_', '、', '：'];
+/** 英文上档：全英文标点，Z 为单纯反引号 */
+const H2_EN: string[] = ['☑', '*', '/', ';', '!', '-', '#', '+', '@'];
+const H3_EN: string[] = ['`', '✁', '❐', '▣', '_', '\\', ':'];
 
-function buildLetterRows(): RowDef[] {
+function buildLetterRows(zh: boolean): RowDef[] {
+  const h2: string[] = zh ? H2_CN : H2_EN;
+  const h3: string[] = zh ? H3_CN : H3_EN;
   const r1: KeyDef[] = [];
   for (let i = 0; i < R1.length; i++) {
-    r1.push(letterKey(R1[i], H1[i]));
+    r1.push(letterKey(R1[i], H1[i], undefined));
   }
   const r2: KeyDef[] = [];
   for (let i = 0; i < R2.length; i++) {
-    r2.push(letterKey(R2[i], H2[i]));
+    r2.push(letterKey(R2[i], h2[i], undefined));
   }
   for (let i = 0; i < r2.length; i++) {
     const id = r2[i].id;
@@ -143,12 +171,27 @@ function buildLetterRows(): RowDef[] {
     }
   });
   for (let i = 0; i < R3.length; i++) {
-    r3.push(letterKey(R3[i], H3[i]));
+    let down: GestureAction | undefined = undefined;
+    if (R3[i] === 'x') {
+      down = act('symbolLayer', 'clip', 0);
+    } else if (R3[i] === 'c') {
+      down = act('symbolLayer', 'zhSymbol', 0);
+    } else if (R3[i] === 'v') {
+      down = act('symbolLayer', 'enSymbol', 0);
+    } else if (R3[i] === 'b') {
+      down = act('symbolLayer', 'emoji', 0);
+    } else if (R3[i] === 'n') {
+      down = act('symbolLayer', 'special', 0);
+    }
+    r3.push(letterKey(R3[i], h3[i], down));
   }
   for (let i = 0; i < r3.length; i++) {
     if (r3[i].id === 'k_z') {
-      r3[i].actions.swipeUp = act('char', '`', 0);
-      r3[i].actions.longPress = act('char', '`', 0);
+      if (zh) {
+        // 中文 Ψ 通配符：送反引号进编码窗，由回车上屏
+        r3[i].actions.swipeUp = act('char', '`', 0);
+        r3[i].actions.longPress = act('char', '`', 0);
+      }
       r3[i].actions.swipeDown = act('editor', 'TAB', 0);
     }
   }
@@ -193,14 +236,16 @@ function buildLetterRows(): RowDef[] {
           label: '。',
           hint: '?',
           actions: {
-            tap: act('punct', '.', 1)
+            tap: act('punct', '.', 1),
+            swipeUp: act('rawChar', '?', 0),
+            longPress: act('rawChar', '?', 0)
           }
         },
         {
           id: 'space',
           slot: 'space',
           weight: 40,
-          label: '中文',
+          label: zh ? '中文' : 'En',
           hint: '',
           actions: {
             tap: act('code', 'space', 0),
@@ -217,7 +262,10 @@ function buildLetterRows(): RowDef[] {
           label: '，',
           hint: '=',
           actions: {
-            tap: act('punct', ',', 2)
+            tap: act('punct', ',', 2),
+            // 逗号上档 = 便捷功能引导；长按出等号
+            swipeUp: act('convenience', '', 0),
+            longPress: act('rawChar', '=', 0)
           }
         },
         {
@@ -240,13 +288,13 @@ function buildLetterRows(): RowDef[] {
 
 function buildNumRows(): RowDef[] {
   const defs: string[][] = [
-    ['+', '1', '2', '3', '↖'],
-    ['-', '4', '5', '6', '='],
+    ['+', '1', '2', '3', '返回'],
+    ['-', '4', '5', '6', '=?'],
     ['*', '7', '8', '9', ''],
     ['/', ',', '0', '.', '']
   ];
   const hints: string[][] = [
-    ['@', '', '', '', '▣'],
+    ['@', '', '', '', ''],
     ['%', '', '', '', ''],
     ['#', '', '', '', ''],
     [':', '¥', '$', '€', '']
@@ -264,7 +312,10 @@ function buildNumRows(): RowDef[] {
           weight: 20,
           label: '⌫',
           hint: hint,
-          actions: { tap: act('code', 'backspace', 0) }
+          actions: {
+            tap: act('code', 'backspace', 0),
+            longPress: act('code', 'repeatBackspace', 0)
+          }
         });
       } else if (c === 4 && r === 3) {
         keys.push({
@@ -284,6 +335,18 @@ function buildNumRows(): RowDef[] {
           hint: hint,
           actions: { tap: act('layer', 'letter', 0) }
         });
+      } else if (c === 4 && r === 1) {
+        keys.push({
+          id: 'num_dy',
+          slot: 'function',
+          weight: 20,
+          label: main,
+          hint: hint,
+          actions: {
+            tap: act('convenience', '', 0),
+            doubleTap: act('rawChar', '=', 0)
+          }
+        });
       } else {
         keys.push({
           id: 'num_' + r + '_' + c,
@@ -300,11 +363,127 @@ function buildNumRows(): RowDef[] {
   return out;
 }
 
+const CN_SYMBOL_ROWS: string[][] = [
+  ['＃', '＆', '￥', '……', '——', '·', '返回'],
+  ['＊', '%', '＜', '＞', '〔〕', '“”', '‘’'],
+  ['【】', '｛｝', '「」', '『』', '（）', '《》', '〈〉'],
+  ['＝', '＋', '－', '×', '÷', '～', '回删']
+];
+const CN_PAIRS: string[] = [
+  '〔〕', '“”', '‘’', '【】', '｛｝', '「」', '『』', '（）', '《》', '〈〉'
+];
+const EN_SYMBOL_ROWS: string[][] = [
+  ['#', '&', '$', '`', '^', '—', '返回'],
+  ['_', '%', '<', '>', '"', "'", '|'],
+  ['{', '}', '[', ']', '(', ')', '\\'],
+  ['¢', '฿', '£', '€', '¥', '~', '回删']
+];
+const EMOJI_ROWS: string[][] = [
+  ['😍', '😘', '🥰', '🤣', '😭', '😂', '返回'],
+  ['😏', '😣', '🙄', '🤔', '😊', '🤭', '😱'],
+  ['🌧', '🌹', '🍺️', '🍚', '🍉', '🎂', '💣'],
+  ['🙏', '👏', '🖕', '🤟', '👌', '👍', '回删']
+];
+const SPECIAL_ROWS: string[][] = [
+  ['☰', '☐', '⌫', '⤶', '⤴', '⤵', '返回'],
+  ['⎵', '☑', '✁', '❐', '▣', '⏍', 'Ψ'],
+  ['⌒', '☩', 'ϟ', '✧', '↶', '↷', '◑'],
+  ['♪', '♫', '♬', '❅', '✓', '✗', '回删']
+];
+const FUNCTION_ROWS: string[][] = [
+  ['音效', '简繁', '键盘', '返回'],
+  ['震动', '全半', '皮肤', '初学'],
+  ['动画', '中英', '键候', '常规'],
+  ['设置', '目录', '候选', '熟手']
+];
+
+function buildSymbolRows(defs: string[][], prefix: string, pairs: string[]): RowDef[] {
+  const out: RowDef[] = [];
+  for (let r = 0; r < defs.length; r++) {
+    const keys: KeyDef[] = [];
+    for (let c = 0; c < defs[r].length; c++) {
+      const label = defs[r][c];
+      const id = prefix + '_' + r + '_' + c;
+      if (label === '返回') {
+        keys.push({
+          id: id,
+          slot: 'function',
+          weight: 20,
+          label: label,
+          hint: '',
+          actions: { tap: act('layer', 'letter', 0) }
+        });
+      } else if (label === '回删') {
+        keys.push({
+          id: id,
+          slot: 'backspace',
+          weight: 20,
+          label: label,
+          hint: '',
+          actions: {
+            tap: act('code', 'backspace', 0),
+            longPress: act('code', 'repeatBackspace', 0)
+          }
+        });
+      } else {
+        let kind: GestureKind = 'symbolChar';
+        for (let p = 0; p < pairs.length; p++) {
+          if (pairs[p] === label) {
+            kind = 'pair';
+            break;
+          }
+        }
+        keys.push({
+          id: id,
+          slot: 'symbol',
+          weight: 20,
+          label: label,
+          hint: '',
+          actions: {
+            tap: act(kind, label, 0),
+            swipeUp: act(kind, label, 0),
+            longPress: act(kind, label, 0)
+          }
+        });
+      }
+    }
+    out.push({ leadWeight: 0, tailWeight: 0, keys: keys });
+  }
+  return out;
+}
+
+function buildFunctionRows(): RowDef[] {
+  const out: RowDef[] = [];
+  for (let r = 0; r < FUNCTION_ROWS.length; r++) {
+    const keys: KeyDef[] = [];
+    for (let c = 0; c < FUNCTION_ROWS[r].length; c++) {
+      const label = FUNCTION_ROWS[r][c];
+      const isBack = label === '返回';
+      keys.push({
+        id: 'func_' + r + '_' + c,
+        slot: isBack ? 'function' : 'symbol',
+        weight: 25,
+        label: label,
+        hint: '',
+        actions: { tap: act(isBack ? 'layer' : 'none', isBack ? 'letter' : label, 0) }
+      });
+    }
+    out.push({ leadWeight: 0, tailWeight: 0, keys: keys });
+  }
+  return out;
+}
+
 export const DEFAULT_LAYOUT: LayoutDef = {
   id: 'default_xh',
   topHeight: 40,
   rowHeight: 54,
-  letterRows: buildLetterRows(),
+  letterRows: buildLetterRows(true),
+  letterRowsEn: buildLetterRows(false),
   numRows: buildNumRows(),
+  zhSymbolRows: buildSymbolRows(CN_SYMBOL_ROWS, 'zhs', CN_PAIRS),
+  enSymbolRows: buildSymbolRows(EN_SYMBOL_ROWS, 'ens', []),
+  emojiRows: buildSymbolRows(EMOJI_ROWS, 'emo', []),
+  specialRows: buildSymbolRows(SPECIAL_ROWS, 'spc', []),
+  functionRows: buildFunctionRows(),
   bottomVisibleOnPhone: false
 };

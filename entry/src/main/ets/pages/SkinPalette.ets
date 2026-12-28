@@ -178,7 +178,7 @@ export const NIGHT_PALETTE: PaletteDef = {
   overrides: []
 };
 
-/** 顶栏图标按日夜成套映射，供渲染层解析。 */
+/** 顶栏与功能位图标按日夜成套映射，供渲染层解析。 */
 export interface TopIcons {
   open: string;
   cn: string;
@@ -187,10 +187,15 @@ export interface TopIcons {
   urf: string;
   day: string;
   hide: string;
+  back: string;
+  space: string;
+  dy: string;
   caps: string;
+  shiftEn: string;
   dx: string;
   hs: string;
   hc: string;
+  esc: string;
 }
 
 export const DAY_ICONS: TopIcons = {
@@ -201,10 +206,15 @@ export const DAY_ICONS: TopIcons = {
   urf: 'vt_urf',
   day: 'vt_day',
   hide: 'vt_hide',
+  back: 'tb_fh',
+  space: 'tb_kg',
+  dy: 'tb_dy',
   caps: 'tb_caps',
+  shiftEn: 'tb_en',
   dx: 'tb_dx',
   hs: 'tb_hs',
-  hc: 'tb_hc'
+  hc: 'tb_hc',
+  esc: 'tb_esc'
 };
 
 export const NIGHT_ICONS: TopIcons = {
@@ -215,11 +225,64 @@ export const NIGHT_ICONS: TopIcons = {
   urf: 'vt_urf_ye',
   day: 'vt_day_ye',
   hide: 'vt_hide_ye',
+  back: 'tb_fh_ye',
+  space: 'tb_kg_ye',
+  dy: 'tb_dy_ye',
   caps: 'tb_caps_ye',
+  shiftEn: 'tb_en_ye',
   dx: 'tb_dx_ye',
   hs: 'tb_hs_ye',
-  hc: 'tb_hc_ye'
+  hc: 'tb_hc_ye',
+  esc: 'tb_esc_ye'
 };
+
+/** 顶栏功能位：顺序即显示顺序，增减只改本数组；icon 为空时按 label 显示文字。 */
+export interface TopBarItem {
+  id: string;
+  label: string;
+  icon: string;
+}
+
+export const TOP_BAR_ITEMS: TopBarItem[] = [
+  { id: 'menu', label: '☰', icon: '' },
+  { id: 'cn', label: '中', icon: 'cn' },
+  { id: 'clip', label: '剪', icon: 'clip' },
+  { id: 'day', label: '夜', icon: 'day' },
+  { id: 'hide', label: '隐藏', icon: 'hide' }
+];
+
+export const TOP_EXPAND_ITEM: TopBarItem = {
+  id: 'open', label: '展开', icon: 'open'
+};
+
+/** 辅键盘右上返回（↗）与平板底栏返回（↖）两个不同图形位。 */
+export const BACK_ICON_DAY: string = 'tb_fh';
+export const BACK_ICON_NIGHT: string = 'tb_fh_ye';
+export const BOTTOM_BACK_ICON_DAY: string = 'vt_back';
+export const BOTTOM_BACK_ICON_NIGHT: string = 'vt_back_ye';
+
+/** 按图标键取日夜资源名；空串表示无图，走文字兜底。 */
+export function iconOf(icons: TopIcons, key: string): string {
+  switch (key) {
+    case 'cn': return icons.cn;
+    case 'en': return icons.en;
+    case 'clip': return icons.clip;
+    case 'urf': return icons.urf;
+    case 'day': return icons.day;
+    case 'hide': return icons.hide;
+    case 'open': return icons.open;
+    case 'back': return icons.back;
+    case 'space': return icons.space;
+    case 'dy': return icons.dy;
+    case 'caps': return icons.caps;
+    case 'shiftEn': return icons.shiftEn;
+    case 'dx': return icons.dx;
+    case 'hs': return icons.hs;
+    case 'hc': return icons.hc;
+    case 'esc': return icons.esc;
+    default: return '';
+  }
+}
 
 function slotOf(p: PaletteDef, slotKey: KeySlot): KeySlotPaint {
   switch (slotKey) {
