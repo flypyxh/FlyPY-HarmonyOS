@@ -524,7 +524,7 @@ export class WindCoreBridge {
     if (this.core !== undefined) {
       const maxSteps = Math.max(preeditLen, 1) + 2;
       for (let i = 0; i < maxSteps; i++) {
-        const json = nativeBridge.press(this.core, 2, 0, 0, 0);
+        const json: string = nativeBridge.press(this.core, 2, 0, 0, 0) as string;
         try {
           const result = JSON.parse(json) as KeyResult;
           let wantsEditorDelete = false;
