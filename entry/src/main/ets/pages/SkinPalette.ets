@@ -139,14 +139,14 @@ export const DAY_PALETTE: PaletteDef = {
   preeditFg: color('#7B8987'),
   gestureBar: '#B4BCC8',
   slots: {
-    letter: slot(color('#1B2927'), color('#7B8987'), image('bdb', ZERO), image('bdb', ZERO)),
-    function: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
-    space: slot(color('#1B2927'), color('#7B8987'), image('kgb', ZERO), image('kgb', ZERO)),
-    enter: slot(color('#FAFAFA'), color('#7B8987'), image('hcb', ZERO), image('hcb', ZERO)),
-    shift: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
-    backspace: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
-    symbol: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
-    num: slot(color('#1B2927'), color('#7B8987'), image('bdb', ZERO), image('bdb', ZERO))
+    letter: slot(color('#1B2927'), color('#7B8987'), image('key', ZERO), image('key_ax', ZERO)),
+    function: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb_ax', ZERO)),
+    space: slot(color('#1B2927'), color('#7B8987'), image('kgb', ZERO), image('kgb_ax', ZERO)),
+    enter: slot(color('#FAFAFA'), color('#7B8987'), image('hcb', ZERO), image('hcb_ax', ZERO)),
+    shift: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb_ax', ZERO)),
+    backspace: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb_ax', ZERO)),
+    symbol: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb_ax', ZERO)),
+    num: slot(color('#1B2927'), color('#7B8987'), image('key', ZERO), image('key_ax', ZERO))
   },
   overrides: []
 };

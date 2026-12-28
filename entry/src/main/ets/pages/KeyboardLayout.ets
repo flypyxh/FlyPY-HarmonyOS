@@ -178,7 +178,7 @@ function buildLetterRows(): RowDef[] {
         {
           id: 'num',
           slot: 'function',
-          weight: 14,
+          weight: 15,
           label: 'ϟ12',
           hint: '',
           actions: {
@@ -189,7 +189,7 @@ function buildLetterRows(): RowDef[] {
         {
           id: 'period',
           slot: 'symbol',
-          weight: 14,
+          weight: 15,
           label: '。',
           hint: '?',
           actions: {
@@ -199,7 +199,7 @@ function buildLetterRows(): RowDef[] {
         {
           id: 'space',
           slot: 'space',
-          weight: 44,
+          weight: 40,
           label: '中文',
           hint: '',
           actions: {
@@ -213,7 +213,7 @@ function buildLetterRows(): RowDef[] {
         {
           id: 'comma',
           slot: 'symbol',
-          weight: 14,
+          weight: 15,
           label: '，',
           hint: '=',
           actions: {
@@ -223,7 +223,7 @@ function buildLetterRows(): RowDef[] {
         {
           id: 'enter',
           slot: 'enter',
-          weight: 14,
+          weight: 15,
           label: '↵',
           hint: '',
           actions: {

@@ -89,11 +89,14 @@ struct KeyboardPanel {
       case 'gnb_ax_ye': return $r('app.media.gnb_ax_ye');
       case 'gnb_ye': return $r('app.media.gnb_ye');
       case 'hcb': return $r('app.media.hcb');
+      case 'hcb_ax': return $r('app.media.hcb_ax');
       case 'hcb_ye': return $r('app.media.hcb_ye');
       case 'kgb': return $r('app.media.kgb');
       case 'kgb_ax': return $r('app.media.kgb_ax');
       case 'kgb_ax_ye': return $r('app.media.kgb_ax_ye');
       case 'kgb_ye': return $r('app.media.kgb_ye');
+      case 'key': return $r('app.media.key');
+      case 'key_ax': return $r('app.media.key_ax');
       case 'tb_caps': return $r('app.media.tb_caps');
       case 'tb_caps_ye': return $r('app.media.tb_caps_ye');
       case 'tb_dx': return $r('app.media.tb_dx');
