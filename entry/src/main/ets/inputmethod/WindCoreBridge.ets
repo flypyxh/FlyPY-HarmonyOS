@@ -488,6 +488,25 @@ export class WindCoreBridge {
     }
   }
 
+  /** 有候选时清码：优先直通命令，不生效则按编码长度退格兜底 */
+  clearCode(preeditLen: number): void {
+    const res = this.runCommandResult('ClearCode');
+    console.info(`[FlyPY] ClearCode -> ${res}`);
+    if (res.indexOf('unknown command') < 0) {
+      AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
+      AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+      return;
+    }
+    const n = preeditLen > 0 ? preeditLen : 1;
+    if (this.client !== undefined) {
+      for (let i = 0; i < n; i++) {
+        this.client.deleteForward(1);
+      }
+    }
+    AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
+    AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+  }
+
   /** 次选 / 三选：position 0=次选(1)，1=三选(2) */
   selectCandidateAt(position: number): void {
     this.selectCandidate(position + 1);

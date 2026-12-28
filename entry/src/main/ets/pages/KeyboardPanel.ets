@@ -92,7 +92,7 @@ struct KeyboardPanel {
       this.popTimer = -1;
     }, 180);
     try {
-      vibrator.startVibration({ type: 'time', duration: 8 }, { usage: 'input' })
+      vibrator.startVibration({ type: 'time', duration: 8 })
         .catch((): void => {});
     } catch (_err) {}
   }
@@ -156,7 +156,7 @@ struct KeyboardPanel {
   /** shift 中文态：有候选只清码；否则切「锁定大写」/回中文 */
   private onShiftChineseTap(): void {
     if (this.candidates.length > 0 || this.frame.preedit.length > 0) {
-      WindCoreBridge.getInstance().runCommand('ClearCode');
+      WindCoreBridge.getInstance().clearCode(this.frame.preedit.length);
       return;
     }
     this.shiftLocked = !this.shiftLocked;
@@ -466,12 +466,6 @@ struct KeyboardPanel {
         .fontColor(this.paintColor(p))
         .fontFamily('HarmonyOS Sans')
         .fontWeight(isHint ? FontWeight.Normal : FontWeight.Medium)
-        .margin({
-          top: p.image === null ? 0 : p.image.offset.top,
-          bottom: p.image === null ? 0 : p.image.offset.bottom,
-          left: p.image === null ? 0 : p.image.offset.left,
-          right: p.image === null ? 0 : p.image.offset.right
-        })
     }
   }
 
@@ -696,7 +690,6 @@ struct KeyboardPanel {
       }
       .width('100%')
       .layoutWeight(1)
-      .alignContent(FlexAlign.Start)
     }
     .width('100%')
     .height('100%')

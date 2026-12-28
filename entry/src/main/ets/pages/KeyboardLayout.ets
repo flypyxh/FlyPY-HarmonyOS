@@ -10,7 +10,8 @@ export type KeySlot =
   | 'enter'
   | 'shift'
   | 'backspace'
-  | 'symbol';
+  | 'symbol'
+  | 'num';
 
 export type GestureKind =
   | 'char'
@@ -192,8 +193,7 @@ function buildLetterRows(): RowDef[] {
           label: '。',
           hint: '?',
           actions: {
-            tap: act('punct', '.', 1),
-            swipeDown: act('editor', 'CUT', 0)
+            tap: act('punct', '.', 1)
           }
         },
         {
@@ -217,8 +217,7 @@ function buildLetterRows(): RowDef[] {
           label: '，',
           hint: '=',
           actions: {
-            tap: act('punct', ',', 2),
-            swipeDown: act('editor', 'COPY', 0)
+            tap: act('punct', ',', 2)
           }
         },
         {

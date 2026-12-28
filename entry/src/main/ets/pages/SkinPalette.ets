@@ -57,6 +57,7 @@ export interface SlotMap {
   shift: KeySlotPaint;
   backspace: KeySlotPaint;
   symbol: KeySlotPaint;
+  num: KeySlotPaint;
 }
 
 export interface PaletteDef {
@@ -144,7 +145,8 @@ export const DAY_PALETTE: PaletteDef = {
     enter: slot(color('#FAFAFA'), color('#7B8987'), image('hcb', ZERO), image('hcb', ZERO)),
     shift: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
     backspace: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
-    symbol: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO))
+    symbol: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
+    num: slot(color('#1B2927'), color('#7B8987'), image('bdb', ZERO), image('bdb', ZERO))
   },
   overrides: []
 };
@@ -170,7 +172,8 @@ export const NIGHT_PALETTE: PaletteDef = {
     enter: slot(color('#FAFAFA'), color('#BDBABE'), image('hcb_ye', ZERO), image('hcb_ye', ZERO)),
     shift: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
     backspace: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
-    symbol: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO))
+    symbol: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
+    num: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ye', ZERO))
   },
   overrides: []
 };
@@ -227,6 +230,7 @@ function slotOf(p: PaletteDef, slotKey: KeySlot): KeySlotPaint {
     case 'shift': return p.slots.shift;
     case 'backspace': return p.slots.backspace;
     case 'symbol': return p.slots.symbol;
+    case 'num': return p.slots.num;
     default: return p.slots.letter;
   }
 }

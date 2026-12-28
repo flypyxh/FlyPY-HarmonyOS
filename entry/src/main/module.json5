@@ -4,10 +4,19 @@
     "type": "entry",
     "description": "$string:module_desc",
     "mainElement": "EntryAbility",
-    "deviceTypes": ["phone", "tablet", "2in1"],
+    "deviceTypes": [
+      "phone",
+      "tablet",
+      "2in1"
+    ],
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",
+    "requestPermissions": [
+      {
+        "name": "ohos.permission.VIBRATE"
+      }
+    ],
     "abilities": [
       {
         "name": "EntryAbility",
@@ -31,7 +40,10 @@
         "type": "inputMethod",
         "exported": true,
         "metadata": [
-          { "name": "ohos.extension.input_method", "resource": "$profile:input_method" }
+          {
+            "name": "ohos.extension.input_method",
+            "resource": "$profile:input_method"
+          }
         ]
       }
     ]
