@@ -130,6 +130,41 @@ const H3_CN: string[] = ['Ψ', '✁', '❐', '▣', '_', '、', '：'];
 const H2_EN: string[] = ['☑', '*', '/', ';', '!', '-', '#', '+', '@'];
 const H3_EN: string[] = ['`', '✁', '❐', '▣', '_', '\\', ':'];
 
+/**
+ * 字母键下滑符号预设（默认）：仅作为自定义符号的预置值，以后由设置界面可调。
+ * 已定义的下滑功能键（shift/回删/空格/回车/Z 的 Tab/X 剪贴/C 中文符号/V 英文符号/B 表情/N 特殊）
+ * 不在此表覆盖；主键盘默认不显示这些下滑符号提示，另设可显键盘时再展示。
+ */
+const SWIPE_DOWN_CN: string[][] = [
+  ['k_q', '['], ['k_w', ']'], ['k_e', '%'], ['k_r', '&'], ['k_t', '<'],
+  ['k_y', '>'], ['k_u', '"'], ['k_i', "'"], ['k_o', '('], ['k_p', ')'],
+  ['k_a', '——'], ['k_s', '……'], ['k_d', '$'], ['k_f', '《'], ['k_g', '》'],
+  ['k_h', '“'], ['k_j', '”'], ['k_k', '（'], ['k_l', '）'], ['k_m', '→']
+];
+const SWIPE_DOWN_EN: string[][] = [
+  ['k_q', '['], ['k_w', ']'], ['k_e', '%'], ['k_r', '&'], ['k_t', '<'],
+  ['k_y', '>'], ['k_u', '"'], ['k_i', "'"], ['k_o', '('], ['k_p', ')'],
+  ['k_a', '—'], ['k_s', '…'], ['k_d', '$'], ['k_f', '¥'], ['k_g', '~'],
+  ['k_h', '{'], ['k_j', '}'], ['k_k', '^'], ['k_l', '|'], ['k_m', '→']
+];
+
+/** 仅给未定义 swipeDown 的字母键补默认下滑符号，不覆盖已定义的功能键 */
+function applyDefaultSwipeDown(keys: KeyDef[], zh: boolean): void {
+  const table: string[][] = zh ? SWIPE_DOWN_CN : SWIPE_DOWN_EN;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    if (key.actions.swipeDown !== undefined) {
+      continue;
+    }
+    for (let j = 0; j < table.length; j++) {
+      if (table[j][0] === key.id) {
+        key.actions.swipeDown = act('rawChar', table[j][1], 0);
+        break;
+      }
+    }
+  }
+}
+
 function buildLetterRows(zh: boolean): RowDef[] {
   const h2: string[] = zh ? H2_CN : H2_EN;
   const h3: string[] = zh ? H3_CN : H3_EN;
@@ -211,6 +246,9 @@ function buildLetterRows(zh: boolean): RowDef[] {
       swipeRight: act('restoreDelete', '', 0)
     }
   });
+  applyDefaultSwipeDown(r1, zh);
+  applyDefaultSwipeDown(r2, zh);
+  applyDefaultSwipeDown(r3, zh);
   return [
     { leadWeight: 0, tailWeight: 0, keys: r1 },
     { leadWeight: 5, tailWeight: 5, keys: r2 },
@@ -234,7 +272,7 @@ function buildLetterRows(zh: boolean): RowDef[] {
           id: 'period',
           slot: 'symbol',
           weight: 15,
-          label: '。',
+          label: zh ? '。' : '.',
           hint: '?',
           actions: {
             tap: act('punct', '.', 1),
@@ -260,7 +298,7 @@ function buildLetterRows(zh: boolean): RowDef[] {
           id: 'comma',
           slot: 'symbol',
           weight: 15,
-          label: '，',
+          label: zh ? '，' : ',',
           hint: '=',
           actions: {
             tap: act('punct', ',', 2),
@@ -489,7 +527,7 @@ function buildFunctionRows(): RowDef[] {
 
 export const DEFAULT_LAYOUT: LayoutDef = {
   id: 'default_xh',
-  topHeight: 40,
+  topHeight: 34,
   rowHeight: 54,
   letterRows: buildLetterRows(true),
   letterRowsEn: buildLetterRows(false),

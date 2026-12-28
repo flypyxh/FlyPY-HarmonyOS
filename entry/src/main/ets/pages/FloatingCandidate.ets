@@ -19,6 +19,7 @@ struct FloatingCandidate {
   @StorageLink('flypy_candidates') candidates: FlypyCandidateItem[] = [];
   @StorageProp('flypy_dark') @Watch('onDarkChange') dark: boolean = false;
   @StorageProp('flypy_floating') @Watch('onFloatingChange') floating: boolean = false;
+  @StorageProp('flypy_candidate_expanded') @Watch('onFloatingChange') expanded: boolean = false;
   @StorageProp('flypy_embed_preedit') embed: boolean = false;
   @StorageProp('flypy_cursor') cursor: string = '';
   @StorageProp('flypy_is_phone') isPhone: boolean = false;
@@ -73,7 +74,8 @@ struct FloatingCandidate {
     if (panel === undefined) {
       return;
     }
-    if (this.floating) {
+    // 展开候选占满键盘面板时不再另显浮动候选窗，避免双份候选
+    if (this.floating && !this.expanded) {
       this.reposition(panel);
       panel.show()
         .then((): void => { console.info('[FlyPY] floating panel show'); })

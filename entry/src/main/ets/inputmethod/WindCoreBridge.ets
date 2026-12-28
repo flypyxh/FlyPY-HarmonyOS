@@ -670,8 +670,18 @@ export class WindCoreBridge {
     }
   }
 
-  /** 撤销最近一次上屏 */
+  /** 撤销：有未上屏编码/候选时先清空候选窗并归零核心，否则撤销最近一次上屏 */
   undoLastCommit(): void {
+    const frame = AppStorage.get<FlypyFrame>('flypy_frame');
+    const cands = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
+    const preeditLen: number = frame === undefined ? 0 : frame.preedit.length;
+    const hasComposing: boolean =
+      (frame !== undefined && (frame.preedit.length > 0 || frame.hasCandidates)) ||
+      (cands !== undefined && cands.length > 0);
+    if (hasComposing) {
+      this.clearCode(preeditLen);
+      return;
+    }
     const client = this.client;
     if (client === undefined || this.lastCommit.length === 0) {
       return;
@@ -692,9 +702,22 @@ export class WindCoreBridge {
     this.deletedText = '';
   }
 
-  /** 重复上一次上屏文本 */
+  /** 上滑回车：有候选时把当前首选上屏并重复一次（如 kj → 看看），否则重复最近一次上屏文本 */
   repeatLastCommit(): void {
     const client = this.client;
+    const cands = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
+    if (cands !== undefined && cands.length > 0) {
+      const prev: string = this.lastCommit;
+      this.lastCommit = '';
+      this.selectCandidate(cands[0].index);
+      const committed: string = this.lastCommit;
+      if (committed.length > 0 && client !== undefined) {
+        client.insertText(committed);
+      } else if (committed.length === 0) {
+        this.lastCommit = prev;
+      }
+      return;
+    }
     if (client === undefined || this.lastCommit.length === 0) {
       return;
     }

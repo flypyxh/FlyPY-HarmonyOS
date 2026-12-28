@@ -128,10 +128,11 @@ function emptyOverride(id: string): KeyOverride {
 export const DAY_PALETTE: PaletteDef = {
   id: 'danran_day',
   dark: false,
-  layerBase: color('#DCE0EB'),
-  layerMiddle: color('#ECEFF8'),
-  layerTop: color('#DCE0EB'),
-  statusBg: color('#ECEFF8'),
+  // 图标栏、候选窗与键区统一底色：避免输入态切换时背景色跳变引起闪屏
+  layerBase: color('#E5EAF3'),
+  layerMiddle: color('#E5EAF3'),
+  layerTop: color('#E5EAF3'),
+  statusBg: color('#E5EAF3'),
   candidateBg: color('#E5EAF3'),
   candidateFirstBg: color(''),
   candidateFg: color('#666666'),
@@ -156,10 +157,11 @@ export const DAY_PALETTE: PaletteDef = {
 export const NIGHT_PALETTE: PaletteDef = {
   id: 'danran_night',
   dark: true,
-  layerBase: color('#1C202B'),
-  layerMiddle: color('#0C101B'),
-  layerTop: color('#1C202B'),
-  statusBg: color('#0C101B'),
+  // 夜间同样三处同色，消除图标栏/候选窗/键区色差与切换闪烁
+  layerBase: color('#141925'),
+  layerMiddle: color('#141925'),
+  layerTop: color('#141925'),
+  statusBg: color('#141925'),
   candidateBg: color('#141925'),
   candidateFirstBg: color(''),
   candidateFg: color('#AAAAAA'),

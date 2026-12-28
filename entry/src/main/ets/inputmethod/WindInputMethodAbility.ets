@@ -80,7 +80,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     try {
       const disp = display.getDefaultDisplaySync();
       const isPhone = deviceInfo.deviceType === 'phone';
-      const panelVp = isPhone ? 282 : 340;
+      const panelVp = isPhone ? 258 : 316;
       const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
       const keyHeight = Math.min(Math.round(panelVp * density), Math.round(disp.height * 0.55));
       console.warn(`[FlyPY] createPanel start, ${disp.width}x${disp.height}, device=${deviceInfo.deviceType}, panelVp=${panelVp}, keyHeight=${keyHeight}`);
