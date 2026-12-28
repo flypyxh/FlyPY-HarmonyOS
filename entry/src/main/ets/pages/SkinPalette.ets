@@ -57,6 +57,7 @@ export interface SlotMap {
   shift: KeySlotPaint;
   backspace: KeySlotPaint;
   symbol: KeySlotPaint;
+  symbolPad: KeySlotPaint;
   num: KeySlotPaint;
 }
 
@@ -146,7 +147,8 @@ export const DAY_PALETTE: PaletteDef = {
     shift: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb_ax', ZERO)),
     backspace: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb_ax', ZERO)),
     symbol: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb_ax', ZERO)),
-    num: slot(color('#1B2927'), color('#7B8987'), image('key', ZERO), image('key_ax', ZERO))
+    symbolPad: slot(color('#1B2927'), color('#7B8987'), image('bdb', ZERO), image('bdb_ax', ZERO)),
+    num: slot(color('#1B2927'), color('#7B8987'), image('bdb', ZERO), image('bdb_ax', ZERO))
   },
   overrides: []
 };
@@ -173,6 +175,7 @@ export const NIGHT_PALETTE: PaletteDef = {
     shift: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
     backspace: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
     symbol: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
+    symbolPad: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ye', ZERO)),
     num: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ye', ZERO))
   },
   overrides: []
@@ -207,7 +210,7 @@ export const DAY_ICONS: TopIcons = {
   day: 'vt_day',
   hide: 'vt_hide',
   back: 'tb_fh',
-  space: 'tb_kg',
+  space: '',
   dy: 'tb_dy',
   caps: 'tb_caps',
   shiftEn: 'tb_en',
@@ -226,7 +229,7 @@ export const NIGHT_ICONS: TopIcons = {
   day: 'vt_day_ye',
   hide: 'vt_hide_ye',
   back: 'tb_fh_ye',
-  space: 'tb_kg_ye',
+  space: '',
   dy: 'tb_dy_ye',
   caps: 'tb_caps_ye',
   shiftEn: 'tb_en_ye',
@@ -243,12 +246,12 @@ export interface TopBarItem {
   icon: string;
 }
 
+/** hide/open 是右端固定按钮位，不在此增减列表内，由渲染层推到最右侧对齐系统底栏。 */
 export const TOP_BAR_ITEMS: TopBarItem[] = [
   { id: 'menu', label: '☰', icon: '' },
   { id: 'cn', label: '中', icon: 'cn' },
   { id: 'clip', label: '剪', icon: 'clip' },
-  { id: 'day', label: '夜', icon: 'day' },
-  { id: 'hide', label: '隐藏', icon: 'hide' }
+  { id: 'day', label: '夜', icon: 'day' }
 ];
 
 export const TOP_EXPAND_ITEM: TopBarItem = {
@@ -293,6 +296,7 @@ function slotOf(p: PaletteDef, slotKey: KeySlot): KeySlotPaint {
     case 'shift': return p.slots.shift;
     case 'backspace': return p.slots.backspace;
     case 'symbol': return p.slots.symbol;
+    case 'symbolPad': return p.slots.symbolPad;
     case 'num': return p.slots.num;
     default: return p.slots.letter;
   }

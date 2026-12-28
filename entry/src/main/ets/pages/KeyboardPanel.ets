@@ -1,6 +1,9 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { inputMethod } from '@kit.IMEKit';
 import { vibrator } from '@kit.SensorServiceKit';
+import { media } from '@kit.MediaKit';
+import { audio } from '@kit.AudioKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { FlypyFrame, FlypyCandidateItem, WindCoreBridge } from '../inputmethod/WindCoreBridge';
 import { DEFAULT_LAYOUT, GestureAction, KeyDef, LayoutDef, RowDef } from './KeyboardLayout';
 import {
@@ -18,6 +21,27 @@ const EMPTY_FRAME: FlypyFrame = {
 };
 
 const HIDE_ITEM: TopBarItem = { id: 'hide', label: '隐藏', icon: 'hide' };
+/** 与系统底栏切换输入法图标 / 小艺图标中心对齐（距边 128px ≈ 42.7vp，按钮宽 44vp → margin 21vp） */
+const EDGE_ALIGN_MARGIN: number = 21;
+
+/** 按键音资源名：普通键 / 空格 / 回删 / 回车；后三者缺文件时自动回退到 aj */
+const SOUND_NAMES: string[] = ['aj', 'ajkg', 'ajhs', 'ajhc'];
+
+/** 清风智能符号：中文标点在窗口内连续上滑同一键，替换为对应英文标点（smart_method=delete_replace） */
+const SMART_PUNCT_WINDOW_MS: number = 1000;
+const SMART_PUNCT_MAP: Record<string, string> = {
+  '；': ';',
+  '！': '!',
+  '、': '/',
+  '：': ':'
+};
+
+interface SmartPunctArm {
+  keyId: string;
+  from: string;
+  to: string;
+  at: number;
+}
 
 @Entry
 @Component
@@ -33,6 +57,9 @@ struct KeyboardPanel {
   @StorageProp('flypy_punct_swap') punctSwap: boolean = false;
   @StorageProp('flypy_candidate_expanded') expanded: boolean = false;
   @StorageProp('flypy_theme_mode') themeMode: string = 'auto';
+  /** 按键音与震动默认关闭，由功能页开关运行时打开 */
+  @StorageProp('flypy_sound_on') soundOn: boolean = false;
+  @StorageProp('flypy_vibrate_on') vibrateOn: boolean = false;
   @State private palette: PaletteDef = DAY_PALETTE;
   @State private icons: TopIcons = DAY_ICONS;
   @State private activeLayer: string = 'letter';
@@ -47,9 +74,15 @@ struct KeyboardPanel {
   private lastTapId: string = '';
   private shiftOnceAt: number = 0;
   private suppressTap: boolean = false;
+  private lastNonTapAt: number = 0;
+  private suppressTimer: number = -1;
   private lastGesture: string = 'tap';
+  private smartArm?: SmartPunctArm;
   private popTimer: number = -1;
+  private pressedTimer: number = -1;
   private repeatTimer: number = -1;
+  private soundPool?: media.SoundPool;
+  private soundIds: Record<string, number> = {};
 
   private onDarkChange(): void {
     this.palette = this.dark ? NIGHT_PALETTE : DAY_PALETTE;
@@ -67,7 +100,14 @@ struct KeyboardPanel {
         AppStorage.setOrCreate<boolean>('flypy_dark', false);
       }
     }
+    if (AppStorage.get<boolean>('flypy_sound_on') === undefined) {
+      AppStorage.setOrCreate<boolean>('flypy_sound_on', false);
+    }
+    if (AppStorage.get<boolean>('flypy_vibrate_on') === undefined) {
+      AppStorage.setOrCreate<boolean>('flypy_vibrate_on', false);
+    }
     this.onDarkChange();
+    this.initSounds();
   }
 
   aboutToDisappear(): void {
@@ -75,7 +115,118 @@ struct KeyboardPanel {
       clearTimeout(this.popTimer);
       this.popTimer = -1;
     }
+    if (this.pressedTimer >= 0) {
+      clearTimeout(this.pressedTimer);
+      this.pressedTimer = -1;
+    }
+    if (this.suppressTimer >= 0) {
+      clearTimeout(this.suppressTimer);
+      this.suppressTimer = -1;
+    }
     this.stopRepeatDelete();
+    if (this.soundPool !== undefined) {
+      this.soundPool.release().catch((): void => {});
+      this.soundPool = undefined;
+    }
+  }
+
+  /** 预加载 rawfile 中的按键音；单个文件缺失不影响其它音效 */
+  private async initSounds(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.ExtensionContext;
+      const pool: media.SoundPool = await media.createSoundPool(SOUND_NAMES.length, {
+        usage: audio.StreamUsage.STREAM_USAGE_MUSIC,
+        rendererFlags: 0
+      });
+      this.soundPool = pool;
+      for (const name of SOUND_NAMES) {
+        const fileName = name + '.ogg';
+        try {
+          const fd = await ctx.resourceManager.getRawFd(fileName);
+          const id = await pool.load(fd.fd, fd.offset, fd.length);
+          this.soundIds[name] = id;
+        } catch (err) {
+          console.warn(`[FlyPY] sound load skipped ${fileName}: ${JSON.stringify(err)}`);
+        }
+      }
+    } catch (err) {
+      console.warn(`[FlyPY] sound pool init failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  private keySoundName(key: KeyDef): string {
+    if (key.slot === 'backspace') {
+      return 'ajhs';
+    }
+    if (key.slot === 'enter') {
+      return 'ajhc';
+    }
+    if (key.id === 'space') {
+      return 'ajkg';
+    }
+    return 'aj';
+  }
+
+  /** 按物理键播放对应音效；专属音效缺文件时回退普通键 aj；默认关闭 */
+  private playKeySound(key: KeyDef): void {
+    if (!this.soundOn || this.soundPool === undefined) {
+      return;
+    }
+    const prefer = this.keySoundName(key);
+    const id: number | undefined = this.soundIds[prefer] !== undefined
+      ? this.soundIds[prefer] : this.soundIds['aj'];
+    if (id === undefined) {
+      return;
+    }
+    try {
+      const params: media.PlayParameters = {
+        loop: 0,
+        rate: audio.AudioRendererRate.RENDER_RATE_NORMAL,
+        leftVolume: 1,
+        rightVolume: 1,
+        priority: 0
+      };
+      this.soundPool.play(id, params, (err: BusinessError, _streamId: number): void => {
+        if (err !== undefined && err !== null) {
+          console.warn(`[FlyPY] sound play failed: ${JSON.stringify(err)}`);
+        }
+      });
+    } catch (err) {
+      console.warn(`[FlyPY] sound play exception: ${JSON.stringify(err)}`);
+    }
+  }
+
+  /** 仅短时抑制手势后系统补发的 tap，绝不残留吞掉下一次真实点击 */
+  private markNonTapGesture(): void {
+    this.suppressTap = true;
+    this.lastNonTapAt = Date.now();
+    if (this.suppressTimer >= 0) {
+      clearTimeout(this.suppressTimer);
+    }
+    this.suppressTimer = setTimeout((): void => {
+      this.suppressTap = false;
+      this.suppressTimer = -1;
+    }, 400);
+  }
+
+  /** 按下高亮短时自动清除，避免长按/上滑后 pressedId 残留导致空格常亮 kgb_ax */
+  private markPressed(id: string): void {
+    this.pressedId = id;
+    if (this.pressedTimer >= 0) {
+      clearTimeout(this.pressedTimer);
+    }
+    this.pressedTimer = setTimeout((): void => {
+      this.pressedId = '';
+      this.pressedTimer = -1;
+    }, 260);
+  }
+
+  private clearPressed(): void {
+    this.pressedId = '';
+    if (this.pressedTimer >= 0) {
+      clearTimeout(this.pressedTimer);
+      this.pressedTimer = -1;
+    }
   }
 
   private paintColor(p: PaintSpec): string {
@@ -142,7 +293,7 @@ struct KeyboardPanel {
     }
   }
 
-  /** 按键提示浮标 + 震动（按键音素材后续补） */
+  /** 按键提示浮标 + 震动（震动默认关闭，由功能页开关打开） */
   private feedback(text: string): void {
     this.popText = text;
     if (this.popTimer >= 0) {
@@ -152,6 +303,9 @@ struct KeyboardPanel {
       this.popText = '';
       this.popTimer = -1;
     }, 180);
+    if (!this.vibrateOn) {
+      return;
+    }
     try {
       vibrator.startVibration({ type: 'time', duration: 8 }, { usage: 'touch' })
         .catch((): void => {});
@@ -205,13 +359,36 @@ struct KeyboardPanel {
     }
   }
 
-  /** 固定字符直通：有编码时先上屏首选，再插符号，杜绝智能标点二次转换 */
+  /** 固定字符直通：有编码时先上屏首选，再插符号 */
   private onRawChar(text: string): void {
     const bridge = WindCoreBridge.getInstance();
     if (this.candidates.length > 0) {
       bridge.selectCandidate(0);
     }
     bridge.insertTextRaw(text);
+  }
+
+  /** 字母上档智能标点：同一键窗口内连续上滑，中文标点替换为对应英文标点 */
+  private onUpperChar(text: string, keyId: string): void {
+    const bridge = WindCoreBridge.getInstance();
+    const arm = this.smartArm;
+    const now = Date.now();
+    if (arm !== undefined && arm.keyId === keyId &&
+      now - arm.at <= SMART_PUNCT_WINDOW_MS &&
+      this.candidates.length === 0 && this.frame.preedit.length === 0) {
+      this.smartArm = undefined;
+      bridge.replaceText(arm.from.length, arm.to);
+      return;
+    }
+    this.smartArm = undefined;
+    if (this.candidates.length > 0) {
+      bridge.selectCandidate(0);
+    }
+    bridge.insertTextRaw(text);
+    const to: string | undefined = SMART_PUNCT_MAP[text];
+    if (to !== undefined && this.chineseMode && this.activeLayer === 'letter') {
+      this.smartArm = { keyId: keyId, from: text, to: to, at: now };
+    }
   }
 
   /** 辅键盘/符号页上屏：点击回主键盘，长按或上滑锁定当前页 */
@@ -289,6 +466,12 @@ struct KeyboardPanel {
     if (action === undefined || action.kind === 'none') {
       return;
     }
+    const isUpperSmart: boolean = action.kind === 'rawChar' && key.slot === 'letter' &&
+      this.chineseMode && this.activeLayer === 'letter';
+    if (!isUpperSmart) {
+      // press1 之后又有任何其它输入/动作，解除智能标点武装
+      this.smartArm = undefined;
+    }
     const bridge = WindCoreBridge.getInstance();
     switch (action.kind) {
       case 'char':
@@ -299,7 +482,11 @@ struct KeyboardPanel {
         }
         break;
       case 'rawChar':
-        this.onRawChar(action.value);
+        if (isUpperSmart) {
+          this.onUpperChar(action.value, key.id);
+        } else {
+          this.onRawChar(action.value);
+        }
         break;
       case 'symbolChar':
         this.onLayerSymbol(action.value, false);
@@ -409,12 +596,19 @@ struct KeyboardPanel {
   }
 
   private onTap(key: KeyDef): void {
+    const now = Date.now();
     if (this.suppressTap) {
       this.suppressTap = false;
-      return;
+      if (this.suppressTimer >= 0) {
+        clearTimeout(this.suppressTimer);
+        this.suppressTimer = -1;
+      }
+      if (now - this.lastNonTapAt < 240) {
+        return;
+      }
     }
-    const now = Date.now();
     this.lastGesture = 'tap';
+    this.playKeySound(key);
     // 数字键盘有候选时：行2末 = 首选上屏键，行1末 = 第二候选上屏键
     if (this.activeLayer === 'num' && this.candidates.length > 0) {
       if (key.id === 'num_dy') {
@@ -448,15 +642,15 @@ struct KeyboardPanel {
   }
 
   private onLongPress(key: KeyDef): void {
-    this.suppressTap = true;
+    this.markNonTapGesture();
     this.stopRepeatDelete();
     this.lastGesture = 'longPress';
+    this.playKeySound(key);
     this.feedback(this.keyFaceLabel(key));
     this.runAction(key.actions.longPress === undefined ? key.actions.tap : key.actions.longPress, key);
   }
 
   private onSwipe(key: KeyDef, dir: string): void {
-    this.suppressTap = true;
     this.stopRepeatDelete();
     this.lastGesture = 'swipe';
     let action: GestureAction | undefined = undefined;
@@ -470,13 +664,15 @@ struct KeyboardPanel {
       action = key.actions.swipeRight;
     }
     if (action !== undefined) {
+      this.markNonTapGesture();
+      this.playKeySound(key);
       this.runAction(action, key);
     }
   }
 
   private keyFaceLabel(key: KeyDef): string {
     if (key.id === 'space') {
-      return this.chineseMode ? '中文' : 'En';
+      return this.chineseMode ? '中文' : 'EN';
     }
     if (key.slot === 'letter') {
       if ((this.chineseMode || this.shiftLocked || this.shiftOnce) && /^[a-z]$/.test(key.label)) {
@@ -684,7 +880,7 @@ struct KeyboardPanel {
           this.iconOrText(iconOf(this.icons, 'back'), '返回', 28)
         } else if (key.label === '回删' || key.slot === 'backspace') {
           this.iconOrText(iconOf(this.icons, 'hs'), '⌫', 28)
-        } else if (this.activeLayer === 'letter' && this.effectiveKey(key).slot === 'enter') {
+        } else if (this.effectiveKey(key).slot === 'enter') {
           this.iconOrText(iconOf(this.icons, 'hc'), '↵', 28)
         } else if (this.activeLayer === 'letter' && this.effectiveKey(key).id === 'shift') {
           this.iconOrText(this.shiftIcon(), this.shiftLabel(), 28)
@@ -701,23 +897,27 @@ struct KeyboardPanel {
           .height(40)
         } else if (this.activeLayer === 'letter' && this.effectiveKey(key).id === 'space') {
           Stack({ alignContent: Alignment.Center }) {
+            // 前景图可选，与右上角「中文 / EN」状态独立显示，二者不是互换关系
             if (iconOf(this.icons, 'space').length > 0) {
               Image(this.resourceOf(iconOf(this.icons, 'space')))
-                .width(92)
-                .height(26)
+                .width(140)
+                .height(70)
                 .objectFit(ImageFit.Contain)
-            } else {
+            }
+            Stack({ alignContent: Alignment.TopEnd }) {
               Text(this.keyFaceLabel(key))
                 .fontSize(13)
                 .fontColor(this.paintColor(this.slotOfKey(key).hintFg))
                 .margin({ top: 6, right: 12 })
             }
+            .width('100%')
+            .height('100%')
           }
           .width('100%')
           .height('100%')
         } else {
           Column() {
-            if (this.activeLayer === 'letter' && this.effectiveKey(key).hint.length > 0) {
+            if (this.effectiveKey(key).hint.length > 0) {
               this.foreground(this.effectiveKey(key).hint, this.slotOfKey(key).hintFg, true)
             }
             this.foreground(this.keyFaceLabel(key), this.fgOfKey(key), false)
@@ -744,12 +944,16 @@ struct KeyboardPanel {
     .height(this.layout.rowHeight)
     .gesture(
       GestureGroup(GestureMode.Exclusive,
-        LongPressGesture({ duration: 320, repeat: false }).onAction((): void => {
-          this.pressedId = this.effectiveKey(key).id;
-          this.onLongPress(this.effectiveKey(key));
-        }),
+        LongPressGesture({ duration: 320, repeat: false })
+          .onAction((): void => {
+            this.markPressed(this.effectiveKey(key).id);
+            this.onLongPress(this.effectiveKey(key));
+          })
+          .onActionEnd((): void => {
+            this.clearPressed();
+          }),
         PanGesture({ distance: 20 }).onActionEnd((e: GestureEvent): void => {
-          this.pressedId = '';
+          this.clearPressed();
           const dx = e.offsetX;
           const dy = e.offsetY;
           if (Math.abs(dx) > Math.abs(dy)) {
@@ -759,9 +963,8 @@ struct KeyboardPanel {
           }
         }),
         TapGesture({ count: 1 }).onAction((): void => {
-          this.pressedId = this.effectiveKey(key).id;
+          this.markPressed(this.effectiveKey(key).id);
           this.onTap(this.effectiveKey(key));
-          this.pressedId = '';
         })
       )
     )
@@ -815,6 +1018,7 @@ struct KeyboardPanel {
           this.topBarItem(item)
         }, (item: TopBarItem) => 'tb_' + this.palette.id + '_' + item.id)
         Blank()
+        this.topBarItem(HIDE_ITEM)
       }
     }
     .width('100%')
@@ -823,11 +1027,11 @@ struct KeyboardPanel {
   }
 
   private topBarMarginLeft(id: string): number {
-    return id === 'menu' ? 28 : 0;
+    return id === 'menu' ? EDGE_ALIGN_MARGIN : 0;
   }
 
   private topBarMarginRight(id: string): number {
-    return id === 'hide' || id === 'open' ? 28 : 0;
+    return id === 'hide' || id === 'open' ? EDGE_ALIGN_MARGIN : 0;
   }
 
   private topBarIcon(id: string): string {
@@ -1050,7 +1254,9 @@ struct KeyboardPanel {
                 ForEach(row.keys, (key: KeyDef) => {
                   this.keyButton(key)
                 }, (key: KeyDef) => this.palette.id + '_' + this.activeLayer + '_' +
-                  key.id + '_' + this.chineseMode)
+                  key.id + '_' + this.chineseMode + '_' + this.shiftIcon() + '_' +
+                  this.shiftLabel() + '_' + this.punctSwap.toString() + '_' +
+                  (this.pressedId === key.id ? 'P' + this.popText : 'N'))
                 if (row.tailWeight > 0) {
                   Row().layoutWeight(row.tailWeight)
                 }
@@ -1068,11 +1274,11 @@ struct KeyboardPanel {
   }
 
   private bottomMarginLeft(): number {
-    return 28;
+    return EDGE_ALIGN_MARGIN;
   }
 
   private bottomMarginRight(): number {
-    return 28;
+    return EDGE_ALIGN_MARGIN;
   }
 
   private bottomItemColor(active: boolean): string {
@@ -1088,6 +1294,8 @@ struct KeyboardPanel {
         Row() {
           this.iconOrText(this.dark ? 'vt_back_ye' : 'vt_back', '返回', 28)
         }
+        .width(44)
+        .justifyContent(FlexAlign.Center)
         .margin({ left: this.bottomMarginLeft() })
         .onClick(() => {
           this.switchLayer('letter');
@@ -1137,6 +1345,8 @@ struct KeyboardPanel {
         Row() {
           this.iconOrText(iconOf(this.icons, 'hide'), '隐藏', 28)
         }
+        .width(44)
+        .justifyContent(FlexAlign.Center)
         .margin({ right: this.bottomMarginRight() })
         .onClick(() => {
           this.hideKeyboard();

@@ -528,6 +528,17 @@ export class WindCoreBridge {
     this.client.insertText(text);
   }
 
+  /** 智能标点 press2：删掉刚上屏的中文标点，替换为英文标点（清风 smart_method=delete_replace） */
+  replaceText(count: number, text: string): void {
+    const client = this.client;
+    if (client === undefined || count <= 0) {
+      return;
+    }
+    client.deleteForward(count);
+    this.lastCommit = text;
+    client.insertText(text);
+  }
+
   /** 次选 / 三选：position 0=次选(1)，1=三选(2) */
   selectCandidateAt(position: number): void {
     this.selectCandidate(position + 1);

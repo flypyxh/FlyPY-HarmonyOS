@@ -11,6 +11,7 @@ export type KeySlot =
   | 'shift'
   | 'backspace'
   | 'symbol'
+  | 'symbolPad'
   | 'num';
 
 export type GestureKind =
@@ -324,7 +325,12 @@ function buildNumRows(): RowDef[] {
           weight: 20,
           label: '↵',
           hint: hint,
-          actions: { tap: act('code', 'enter', 0) }
+          actions: {
+            tap: act('code', 'enter', 0),
+            swipeUp: act('repeatCommit', '', 0),
+            longPress: act('char', '\n', 0),
+            swipeDown: act('restoreLine', '', 0)
+          }
         });
       } else if (c === 4 && r === 0) {
         keys.push({
@@ -422,7 +428,11 @@ function buildSymbolRows(defs: string[][], prefix: string, pairs: string[]): Row
           hint: '',
           actions: {
             tap: act('code', 'backspace', 0),
-            longPress: act('code', 'repeatBackspace', 0)
+            swipeUp: act('undoCommit', '', 0),
+            longPress: act('code', 'repeatBackspace', 0),
+            swipeDown: act('deleteLine', '', 0),
+            swipeLeft: act('swipeDelete', '', 0),
+            swipeRight: act('restoreDelete', '', 0)
           }
         });
       } else {
@@ -435,7 +445,7 @@ function buildSymbolRows(defs: string[][], prefix: string, pairs: string[]): Row
         }
         keys.push({
           id: id,
-          slot: 'symbol',
+          slot: 'symbolPad',
           weight: 20,
           label: label,
           hint: '',
