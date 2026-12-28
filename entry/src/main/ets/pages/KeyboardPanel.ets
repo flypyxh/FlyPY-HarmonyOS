@@ -77,8 +77,49 @@ struct KeyboardPanel {
     return p.image === null && p.color.length > 0 ? p.color : '#00000000';
   }
 
+  /** 静态字面量映射：保证 hvigor 编译期收集全部皮肤 PNG 资源，避免动态拼接导致图标丢失 */
   private resourceOf(name: string): Resource {
-    return $r('app.media.' + name);
+    switch (name) {
+      case 'bdb': return $r('app.media.bdb');
+      case 'bdb_ax': return $r('app.media.bdb_ax');
+      case 'bdb_ax_ye': return $r('app.media.bdb_ax_ye');
+      case 'bdb_ye': return $r('app.media.bdb_ye');
+      case 'gnb': return $r('app.media.gnb');
+      case 'gnb_ax': return $r('app.media.gnb_ax');
+      case 'gnb_ax_ye': return $r('app.media.gnb_ax_ye');
+      case 'gnb_ye': return $r('app.media.gnb_ye');
+      case 'hcb': return $r('app.media.hcb');
+      case 'hcb_ye': return $r('app.media.hcb_ye');
+      case 'kgb': return $r('app.media.kgb');
+      case 'kgb_ax': return $r('app.media.kgb_ax');
+      case 'kgb_ax_ye': return $r('app.media.kgb_ax_ye');
+      case 'kgb_ye': return $r('app.media.kgb_ye');
+      case 'tb_caps': return $r('app.media.tb_caps');
+      case 'tb_caps_ye': return $r('app.media.tb_caps_ye');
+      case 'tb_dx': return $r('app.media.tb_dx');
+      case 'tb_dx_ye': return $r('app.media.tb_dx_ye');
+      case 'tb_hc': return $r('app.media.tb_hc');
+      case 'tb_hc_ye': return $r('app.media.tb_hc_ye');
+      case 'tb_hs': return $r('app.media.tb_hs');
+      case 'tb_hs_ye': return $r('app.media.tb_hs_ye');
+      case 'tb_kgyz': return $r('app.media.tb_kgyz');
+      case 'tb_kgyz_ye': return $r('app.media.tb_kgyz_ye');
+      case 'vt_clip': return $r('app.media.vt_clip');
+      case 'vt_clip_ye': return $r('app.media.vt_clip_ye');
+      case 'vt_cn': return $r('app.media.vt_cn');
+      case 'vt_cn_ye': return $r('app.media.vt_cn_ye');
+      case 'vt_day': return $r('app.media.vt_day');
+      case 'vt_day_ye': return $r('app.media.vt_day_ye');
+      case 'vt_en': return $r('app.media.vt_en');
+      case 'vt_en_ye': return $r('app.media.vt_en_ye');
+      case 'vt_hide': return $r('app.media.vt_hide');
+      case 'vt_hide_ye': return $r('app.media.vt_hide_ye');
+      case 'vt_open': return $r('app.media.vt_open');
+      case 'vt_open_ye': return $r('app.media.vt_open_ye');
+      case 'vt_urf': return $r('app.media.vt_urf');
+      case 'vt_urf_ye': return $r('app.media.vt_urf_ye');
+      default: return $r('app.media.bdb');
+    }
   }
 
   /** 按键提示浮标 + 震动（按键音素材后续补） */
@@ -114,16 +155,25 @@ struct KeyboardPanel {
 
   private onChar(ch: string): void {
     const bridge = WindCoreBridge.getInstance();
+    // 中文态 shift 锁定大写：直接上屏大写字母，不送编码
+    if (this.chineseMode && this.shiftLocked && /^[a-z]$/.test(ch)) {
+      const upper = ch.toUpperCase();
+      console.warn(`[FlyPY] raw upper ${upper}`);
+      bridge.insertTextRaw(upper);
+      return;
+    }
+    // 中文编码一律送小写；英文态由 shifted 标志让 core 直通大写
+    const shifted = !this.chineseMode && (this.shiftLocked || this.shiftOnce) ? 1 : 0;
     let text = ch;
-    if ((this.chineseMode || this.shiftLocked || this.shiftOnce) && /^[a-z]$/.test(ch)) {
+    if (shifted !== 0 && /^[a-z]$/.test(ch)) {
       text = ch.toUpperCase();
     }
     const cp = text.codePointAt(0);
     if (cp === undefined) {
       return;
     }
-    console.warn(`[FlyPY] key ${text} cp=${cp}`);
-    bridge.press(0, cp, 0, 0);
+    console.warn(`[FlyPY] key ${text} cp=${cp} shifted=${shifted}`);
+    bridge.press(0, cp, shifted, 0);
     this.shiftOnce = false;
   }
 

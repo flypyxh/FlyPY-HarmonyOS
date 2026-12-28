@@ -507,6 +507,15 @@ export class WindCoreBridge {
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
   }
 
+  /** 中文态 shift 锁定大写时：字母直接上屏大写，不进编码 */
+  insertTextRaw(text: string): void {
+    if (this.client === undefined) {
+      return;
+    }
+    this.lastCommit = text;
+    this.client.insertText(text);
+  }
+
   /** 次选 / 三选：position 0=次选(1)，1=三选(2) */
   selectCandidateAt(position: number): void {
     this.selectCandidate(position + 1);
