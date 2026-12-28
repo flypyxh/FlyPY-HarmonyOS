@@ -92,7 +92,7 @@ struct KeyboardPanel {
       this.popTimer = -1;
     }, 180);
     try {
-      vibrator.startVibration({ type: 'time', duration: 8 })
+      vibrator.startVibration({ type: 'time', duration: 8 }, { usage: 'touch' })
         .catch((): void => {});
     } catch (_err) {}
   }
