@@ -7,6 +7,7 @@ import nativeBridge, {
   EditOp
 } from 'libwind_harmony_napi.so';
 import { inputMethodEngine } from '@kit.IMEKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { Context } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
@@ -47,11 +48,24 @@ const EMPTY_FRAME: FlypyFrame = {
 /** 唯一负责把 native C ABI 与 IMEKit InputClient 连接起来的桥接层。 */
 export class WindCoreBridge {
   private static readonly INSTANCE: WindCoreBridge = new WindCoreBridge();
+  private static floatingPanel?: inputMethodEngine.Panel;
+
+  static setFloatingPanel(panel: inputMethodEngine.Panel | undefined): void {
+    WindCoreBridge.floatingPanel = panel;
+  }
+
+  static getFloatingPanel(): inputMethodEngine.Panel | undefined {
+    return WindCoreBridge.floatingPanel;
+  }
   private core?: HarmonyCore;
   private client?: inputMethodEngine.InputClient;
   private pendingClient?: inputMethodEngine.InputClient;
   private initializing: boolean = false;
   private previewActive: boolean = false;
+  /** 手势/反馈用：最近一次上屏文本与被删文本缓冲 */
+  private lastCommit: string = '';
+  private deletedText: string = '';
+  private deletedLineText: string = '';
 
   static getInstance(): WindCoreBridge {
     return WindCoreBridge.INSTANCE;
@@ -368,16 +382,20 @@ export class WindCoreBridge {
       if (shifted !== 0 && text.length === 1) {
         text = text.toUpperCase();
       }
+      this.lastCommit = text;
       client.insertText(text);
     } else if (kind === 1) {
       this.clearPreview();
+      this.lastCommit = ' ';
       client.insertText(' ');
     } else if (kind === 2) {
       this.clearPreview();
+      this.deletedText = '';
       client.deleteForward(1);
       console.info('[FlyPY] passthrough deleteForward(1) sent');
     } else if (kind === 3) {
       this.clearPreview();
+      this.lastCommit = '\n';
       client.insertText('\n');
     }
   }
@@ -390,10 +408,12 @@ export class WindCoreBridge {
     switch (op.kind) {
       case 0: // Commit
         this.clearPreview();
+        this.lastCommit = op.text;
         client.insertText(op.text);
         break;
-      case 1: // SetComposition
-        if (op.text.length === 0) {
+      case 1: { // SetComposition：嵌入编码才送输入窗预上屏，默认非嵌入只由候选栏显示
+        const embed = AppStorage.get<boolean>('flypy_embed_preedit') === true;
+        if (!embed || op.text.length === 0) {
           this.clearPreview();
           break;
         }
@@ -403,6 +423,7 @@ export class WindCoreBridge {
             console.error(`[FlyPY] setPreviewText failed: ${JSON.stringify(err)}`);
           });
         break;
+      }
       case 2: // DeleteBackward：鸿蒙 InputClient.deleteForward 才是删除光标前文本（退格）
         this.clearPreview();
         client.deleteForward(op.count);
@@ -464,6 +485,154 @@ export class WindCoreBridge {
       this.runCommand('SelectSchema:0');
       AppStorage.setOrCreate<boolean>('flypy_chinese', true);
       console.info('[FlyPY] toggle -> Chinese');
+    }
+  }
+
+  /** 次选 / 三选：position 0=次选(1)，1=三选(2) */
+  selectCandidateAt(position: number): void {
+    this.selectCandidate(position + 1);
+  }
+
+  /** 直通命令实测入口：返回 core 原始结果字符串 */
+  runCommandResult(cmd: string): string {
+    if (this.core === undefined) {
+      return 'core not ready';
+    }
+    return nativeBridge.runCommand(this.core, cmd) as string;
+  }
+
+  /** 编辑框扩展动作：SELECT_ALL / CUT / COPY / PASTE / TAB / SELECT_LINE */
+  editorAction(action: string): void {
+    const client = this.client;
+    if (client === undefined) {
+      return;
+    }
+    try {
+      if (action === 'TAB') {
+        this.lastCommit = '\t';
+        client.insertText('\t');
+        return;
+      }
+      let ext: inputMethodEngine.ExtendAction = inputMethodEngine.ExtendAction.SELECT_ALL;
+      if (action === 'CUT') {
+        ext = inputMethodEngine.ExtendAction.CUT;
+      } else if (action === 'COPY') {
+        ext = inputMethodEngine.ExtendAction.COPY;
+      } else if (action === 'PASTE') {
+        ext = inputMethodEngine.ExtendAction.PASTE;
+      }
+      client.sendExtendAction(ext, (err: BusinessError): void => {
+        if (err) {
+          console.error(`[FlyPY] extendAction ${action} failed: ${JSON.stringify(err)}`);
+        } else {
+          console.info(`[FlyPY] extendAction ${action} ok`);
+        }
+      });
+    } catch (err) {
+      console.error(`[FlyPY] editorAction ${action} threw: ${JSON.stringify(err)}`);
+    }
+  }
+
+  /** 光标步进移动（空格左右端起滑） */
+  moveCursorBy(delta: number): void {
+    const client = this.client;
+    if (client === undefined || delta === 0) {
+      return;
+    }
+    const dir = delta < 0
+      ? inputMethodEngine.Direction.CURSOR_LEFT
+      : inputMethodEngine.Direction.CURSOR_RIGHT;
+    const times = Math.abs(delta);
+    for (let i = 0; i < times; i++) {
+      client.moveCursor(dir);
+    }
+  }
+
+  /** 撤销最近一次上屏 */
+  undoLastCommit(): void {
+    const client = this.client;
+    if (client === undefined || this.lastCommit.length === 0) {
+      return;
+    }
+    this.deletedText = this.lastCommit;
+    this.lastCommit = '';
+    client.deleteForward(this.deletedText.length);
+  }
+
+  /** 恢复最近一次撤销 / 左滑删除的内容 */
+  restoreDeleted(): void {
+    const client = this.client;
+    if (client === undefined || this.deletedText.length === 0) {
+      return;
+    }
+    this.lastCommit = this.deletedText;
+    client.insertText(this.deletedText);
+    this.deletedText = '';
+  }
+
+  /** 重复上一次上屏文本 */
+  repeatLastCommit(): void {
+    const client = this.client;
+    if (client === undefined || this.lastCommit.length === 0) {
+      return;
+    }
+    client.insertText(this.lastCommit);
+  }
+
+  /** 删除光标所在行（光标前到行首）并缓存，供回车下滑恢复 */
+  deleteCurrentLine(): void {
+    const client = this.client;
+    if (client === undefined) {
+      return;
+    }
+    try {
+      const idx: number = client.getTextIndexAtCursorSync();
+      client.getForward(512).then((text: string): void => {
+        const before = text.slice(0, Math.min(idx, text.length));
+        const pos = before.lastIndexOf('\n');
+        const line = before.slice(pos + 1);
+        if (line.length === 0) {
+          return;
+        }
+        this.deletedLineText = line;
+        client.deleteForward(line.length);
+      }).catch((err: Object): void => {
+        console.error(`[FlyPY] deleteCurrentLine getForward failed: ${JSON.stringify(err)}`);
+      });
+    } catch (err) {
+      console.error(`[FlyPY] deleteCurrentLine threw: ${JSON.stringify(err)}`);
+    }
+  }
+
+  /** 恢复被删行 */
+  restoreDeletedLine(): void {
+    const client = this.client;
+    if (client === undefined || this.deletedLineText.length === 0) {
+      return;
+    }
+    this.lastCommit = this.deletedLineText;
+    client.insertText(this.deletedLineText);
+    this.deletedLineText = '';
+  }
+
+  /** 左滑一步删除并缓存；不松手右滑可恢复 */
+  swipeDeleteOne(): void {
+    const client = this.client;
+    if (client === undefined) {
+      return;
+    }
+    try {
+      const idx: number = client.getTextIndexAtCursorSync();
+      client.getForward(128).then((text: string): void => {
+        const before = text.slice(0, Math.min(idx, text.length));
+        const ch = before.length > 0 ? before.slice(before.length - 1) : '';
+        this.deletedText = ch + this.deletedText;
+        client.deleteForward(1);
+      }).catch((): void => {
+        client.deleteForward(1);
+      });
+    } catch (_err) {
+      client.deleteForward(1);
     }
   }
 

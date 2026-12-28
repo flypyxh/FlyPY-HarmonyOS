@@ -1,3 +1,7 @@
 {
-  "src": ["pages/Index", "pages/KeyboardPanel"]
+  "src": [
+    "pages/Index",
+    "pages/KeyboardPanel",
+    "pages/FloatingCandidate"
+  ]
 }

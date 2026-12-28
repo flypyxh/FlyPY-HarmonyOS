@@ -1,0 +1,255 @@
+/**
+ * 键盘「配色」层：只描述日夜色值与图片资源，不含任何布局或键位。
+ * 纯 JSON 可序列化；图片用资源名字符串，渲染层统一解析为 $r('app.media.<name>')。
+ * 前景/背景均为「图片优先、色值兜底」：image 非 null 时 color 自动不显。
+ */
+
+import { KeySlot } from './KeyboardLayout';
+
+export interface Offset4 {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+export interface ImageSpec {
+  /** resources/base/media 下的资源名（不含扩展名） */
+  name: string;
+  /** 相对键帽边界的四向偏移 vp */
+  offset: Offset4;
+}
+
+export interface PaintSpec {
+  /** 色值；image 非 null 时不显 */
+  color: string;
+  /** 前景或背景图片；非 null 时覆盖 color */
+  image: ImageSpec | null;
+}
+
+export interface KeySlotPaint {
+  fg: PaintSpec;
+  hintFg: PaintSpec;
+  bg: PaintSpec;
+  highlightBg: PaintSpec;
+  pressedFg: PaintSpec;
+  pressedBg: PaintSpec;
+  /** 按下时键上方的动画/气泡图片，null 表示不用 */
+  pressedOverlay: ImageSpec | null;
+}
+
+export interface KeyOverride {
+  id: string;
+  fg: PaintSpec | null;
+  hintFg: PaintSpec | null;
+  bg: PaintSpec | null;
+  highlightBg: PaintSpec | null;
+  pressedFg: PaintSpec | null;
+  pressedBg: PaintSpec | null;
+  pressedOverlay: ImageSpec | null;
+}
+
+export interface SlotMap {
+  letter: KeySlotPaint;
+  function: KeySlotPaint;
+  space: KeySlotPaint;
+  enter: KeySlotPaint;
+  shift: KeySlotPaint;
+  backspace: KeySlotPaint;
+  symbol: KeySlotPaint;
+}
+
+export interface PaletteDef {
+  id: string;
+  dark: boolean;
+  /** 三层键盘区背景：base 覆盖从头到尾，middle 状态栏可覆盖到底栏，top 字母区 */
+  layerBase: PaintSpec;
+  layerMiddle: PaintSpec;
+  layerTop: PaintSpec;
+  statusBg: PaintSpec;
+  candidateBg: PaintSpec;
+  candidateFirstBg: PaintSpec;
+  candidateFg: PaintSpec;
+  candidateFirstFg: PaintSpec;
+  candidateHintFg: PaintSpec;
+  preeditFg: PaintSpec;
+  gestureBar: string;
+  slots: SlotMap;
+  /** 单键覆盖（含前景图片四向偏移的单独调整） */
+  overrides: KeyOverride[];
+}
+
+function off(top: number, bottom: number, left: number, right: number): Offset4 {
+  return { top: top, bottom: bottom, left: left, right: right };
+}
+
+function color(c: string): PaintSpec {
+  return { color: c, image: null };
+}
+
+function image(name: string, o: Offset4): PaintSpec {
+  return { color: '', image: { name: name, offset: o } };
+}
+
+function slot(
+  fg: PaintSpec,
+  hintFg: PaintSpec,
+  bg: PaintSpec,
+  pressedBg: PaintSpec
+): KeySlotPaint {
+  return {
+    fg: fg,
+    hintFg: hintFg,
+    bg: bg,
+    highlightBg: color(''),
+    pressedFg: fg,
+    pressedBg: pressedBg,
+    pressedOverlay: null
+  };
+}
+
+const ZERO: Offset4 = off(0, 0, 0, 0);
+
+function emptyOverride(id: string): KeyOverride {
+  return {
+    id: id,
+    fg: null,
+    hintFg: null,
+    bg: null,
+    highlightBg: null,
+    pressedFg: null,
+    pressedBg: null,
+    pressedOverlay: null
+  };
+}
+
+export const DAY_PALETTE: PaletteDef = {
+  id: 'danran_day',
+  dark: false,
+  layerBase: color('#DCE0EB'),
+  layerMiddle: color('#ECEFF8'),
+  layerTop: color('#DCE0EB'),
+  statusBg: color('#ECEFF8'),
+  candidateBg: color('#E5EAF3'),
+  candidateFirstBg: color(''),
+  candidateFg: color('#666666'),
+  candidateFirstFg: color('#D75642'),
+  candidateHintFg: color('#7B8987'),
+  preeditFg: color('#7B8987'),
+  gestureBar: '#B4BCC8',
+  slots: {
+    letter: slot(color('#1B2927'), color('#7B8987'), image('bdb', ZERO), image('bdb', ZERO)),
+    function: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
+    space: slot(color('#1B2927'), color('#7B8987'), image('kgb', ZERO), image('kgb', ZERO)),
+    enter: slot(color('#FAFAFA'), color('#7B8987'), image('hcb', ZERO), image('hcb', ZERO)),
+    shift: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
+    backspace: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO)),
+    symbol: slot(color('#1B2927'), color('#7B8987'), image('gnb', ZERO), image('gnb', ZERO))
+  },
+  overrides: []
+};
+
+export const NIGHT_PALETTE: PaletteDef = {
+  id: 'danran_night',
+  dark: true,
+  layerBase: color('#1C202B'),
+  layerMiddle: color('#0C101B'),
+  layerTop: color('#1C202B'),
+  statusBg: color('#0C101B'),
+  candidateBg: color('#141925'),
+  candidateFirstBg: color(''),
+  candidateFg: color('#AAAAAA'),
+  candidateFirstFg: color('#FFB5B0'),
+  candidateHintFg: color('#BDBABE'),
+  preeditFg: color('#888888'),
+  gestureBar: '#3A3D40',
+  slots: {
+    letter: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ye', ZERO)),
+    function: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
+    space: slot(color('#FAFAFA'), color('#BDBABE'), image('kgb_ye', ZERO), image('kgb_ye', ZERO)),
+    enter: slot(color('#FAFAFA'), color('#BDBABE'), image('hcb_ye', ZERO), image('hcb_ye', ZERO)),
+    shift: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
+    backspace: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
+    symbol: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO))
+  },
+  overrides: []
+};
+
+/** 顶栏图标按日夜成套映射，供渲染层解析。 */
+export interface TopIcons {
+  open: string;
+  cn: string;
+  en: string;
+  clip: string;
+  urf: string;
+  day: string;
+  hide: string;
+  caps: string;
+  dx: string;
+  hs: string;
+  hc: string;
+}
+
+export const DAY_ICONS: TopIcons = {
+  open: 'vt_open',
+  cn: 'vt_cn',
+  en: 'vt_en',
+  clip: 'vt_clip',
+  urf: 'vt_urf',
+  day: 'vt_day',
+  hide: 'vt_hide',
+  caps: 'tb_caps',
+  dx: 'tb_dx',
+  hs: 'tb_hs',
+  hc: 'tb_hc'
+};
+
+export const NIGHT_ICONS: TopIcons = {
+  open: 'vt_open_ye',
+  cn: 'vt_cn_ye',
+  en: 'vt_en_ye',
+  clip: 'vt_clip_ye',
+  urf: 'vt_urf_ye',
+  day: 'vt_day_ye',
+  hide: 'vt_hide_ye',
+  caps: 'tb_caps_ye',
+  dx: 'tb_dx_ye',
+  hs: 'tb_hs_ye',
+  hc: 'tb_hc_ye'
+};
+
+function slotOf(p: PaletteDef, slotKey: KeySlot): KeySlotPaint {
+  switch (slotKey) {
+    case 'letter': return p.slots.letter;
+    case 'function': return p.slots.function;
+    case 'space': return p.slots.space;
+    case 'enter': return p.slots.enter;
+    case 'shift': return p.slots.shift;
+    case 'backspace': return p.slots.backspace;
+    case 'symbol': return p.slots.symbol;
+    default: return p.slots.letter;
+  }
+}
+
+export function resolveSlot(p: PaletteDef, id: string, slotKey: KeySlot): KeySlotPaint {
+  for (let i = 0; i < p.overrides.length; i++) {
+    const ov = p.overrides[i];
+    if (ov.id === id) {
+      const base = slotOf(p, slotKey);
+      return {
+        fg: ov.fg === null ? base.fg : ov.fg,
+        hintFg: ov.hintFg === null ? base.hintFg : ov.hintFg,
+        bg: ov.bg === null ? base.bg : ov.bg,
+        highlightBg: ov.highlightBg === null ? base.highlightBg : ov.highlightBg,
+        pressedFg: ov.pressedFg === null ? base.pressedFg : ov.pressedFg,
+        pressedBg: ov.pressedBg === null ? base.pressedBg : ov.pressedBg,
+        pressedOverlay: ov.pressedOverlay === null ? base.pressedOverlay : ov.pressedOverlay
+      };
+    }
+  }
+  return slotOf(p, slotKey);
+}
+
+export function makeOverride(id: string): KeyOverride {
+  return emptyOverride(id);
+}
