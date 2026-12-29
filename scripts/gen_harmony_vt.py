@@ -41,6 +41,9 @@ HARMONY = {
     ("[小鹤网盘]", "xhwp"): ["OpenUrl:http://flypy.ysepan.com"],
     ("[入门]", "orm"): ["OpenUrl:https://flypy.cc/help/#/pc"],
     ("[拆分练习]", "oif"): ["OpenUrl:https://flypy.cc/if"],
+    # 编码显示方式：wind-mobile 强制 candidate_top，改用 ArkTS 嵌入开关，不写 preedit_display
+    ("[嵌入编码]", "oqr"): ["EmbedPreedit:true"],
+    ("[传统]", "oqr"): ["EmbedPreedit:false"],
 }
 
 DESKTOP_MARKERS = (
@@ -50,6 +53,9 @@ DESKTOP_MARKERS = (
 
 # 动态 URL 词条（{last(1)} 依赖核心最近上屏文本，鸿蒙侧暂无等价提取口）也排除
 DYNAMIC_EXCLUDE = {("[字典]：{last(1)}", "ozd"), ("[查]：{last(1)}", "oix")}
+
+# 鸿蒙已由专用档替代的 PC 原词条（其余与 HARMONY 同词面的原行在下面自动标 desktop）
+DESKTOP_HIDE = {("[嵌入首选]", "oqr")}
 
 
 def cc_text(expr: str) -> str | None:
@@ -92,9 +98,12 @@ def main() -> None:
         platform = parts[3].strip() if len(parts) > 3 else ""
         text = cc_text(expr)
 
-        # 1) 全平台桌面宿主行 / 动态 URL 行 -> desktop
+        # 1) 全平台桌面宿主行 / 动态 URL 行 / 已有鸿蒙渠道替代的行 -> desktop
+        #    否则原行与追加的 harmonyos 行在鸿蒙上同时命中，候选窗会出现重复词条。
         if not platform and (any(m in expr for m in DESKTOP_MARKERS) or
-                             (text, code) in DYNAMIC_EXCLUDE):
+                             (text, code) in DYNAMIC_EXCLUDE or
+                             (text, code) in DESKTOP_HIDE or
+                             (text, code) in HARMONY):
             while len(parts) < 4:
                 parts.append("")
             parts[3] = "desktop"
@@ -103,13 +112,18 @@ def main() -> None:
         else:
             result.append(line)
 
+        # 已有 harmonyos 行时记为已生成，保证原地幂等复跑不会误报未匹配
+        key = (text, code) if text is not None else None
+        if platform == "harmonyos" and key is not None and key in HARMONY:
+            used.add(key)
+
         # 2) 可行的鸿蒙行（只在原 platform 为空 / all 时追加，避免重复候选）
-        if not platform and text is not None and (text, code) in HARMONY and (text, code) not in used:
-            used.add((text, code))
-            acts = HARMONY[(text, code)]
+        if not platform and key is not None and key in HARMONY and key not in used:
+            used.add(key)
+            acts = HARMONY[key]
             payload = ";".join(acts).replace('"', '\\"')
             body = f'config.set("harmony.vt", "{payload}")'
-            result.append(f'$CC({json.dumps(text, ensure_ascii=False)}, {body})\t{code}\t\tharmonyos')
+            result.append(f'$CC({json.dumps(key[0], ensure_ascii=False)}, {body})\t{code}\t\tharmonyos')
             added += 1
 
     unused = set(HARMONY) - used

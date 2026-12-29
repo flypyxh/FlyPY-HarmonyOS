@@ -59,7 +59,7 @@ const EMPTY_FRAME: FlypyFrame = {
 };
 
 /**
- * 31_vt.dict.yaml 中纯 config.set 词条（12 码 / 26 条）。
+ * 31_vt.dict.yaml 中纯 config.set 词条（11 码 / 23 条）。
  * 走「写盘 + 后台异步重载」，避免选词时同步全量重载把 IME 主线程卡住并收起键盘。
  * 键为编码，值为「候选文本 → key=value 动作列表」。
  */
@@ -97,11 +97,6 @@ const VT_CONFIG_ACTIONS: Record<string, Record<string, string[]>> = {
     "[四码空码清]": ["schema.codetable.clear_on_empty_max=true"],
     "[不清]": ["schema.codetable.clear_on_empty_max=false"],
   },
-  'oqr': {
-    "[嵌入编码]": ["ui.candidate.preedit_display=app_inline"],
-    "[嵌入首选]": ["ui.candidate.preedit_display=word_inline"],
-    "[传统]": ["ui.candidate.preedit_display=candidate_inline"],
-  },
   'osz': {
     "[数字标点]": ["input.punct.smart_after_digit=true"],
     "[关闭]": ["input.punct.smart_after_digit=false"],
@@ -126,7 +121,7 @@ function vtConfigActions(code: string, text: string): string[] {
 }
 
 /**
- * 31_vt.dict.yaml 中 platform=harmonyos 的鸿蒙渠道动作（19 条 / 12 码）。
+ * 31_vt.dict.yaml 中 platform=harmonyos 的鸿蒙渠道动作（21 条 / 13 码）。
  * 由 gen_harmony_vt.py 从 vt 定义自动生成，与词库严格一一对应。
  */
 const VT_HARMONY_ACTIONS: Record<string, Record<string, string[]>> = {
@@ -149,6 +144,10 @@ const VT_HARMONY_ACTIONS: Record<string, Record<string, string[]>> = {
   'oqf': {
     "[关闭]": ["SchemaSet:engine.codetable.split_input=false"],
     "[切分模式]": ["SchemaSet:engine.codetable.split_input=true"],
+  },
+  'oqr': {
+    "[传统]": ["EmbedPreedit:false"],
+    "[嵌入编码]": ["EmbedPreedit:true"],
   },
   'orm': {
     "[入门]": ["OpenUrl:https://flypy.cc/help/#/pc"],
@@ -182,6 +181,22 @@ function vtHarmonyActions(code: string, text: string): string[] {
   }
   const found: string[] | undefined = byText[text];
   return found === undefined ? [] : found;
+}
+
+/** 仅当词面在整张鸿蒙动作表中全局唯一时按文本兜底，避免 frame.preedit 异常时误命中 [关闭] 等通用词面。 */
+function vtHarmonyActionsUniqueByText(text: string): string[] {
+  const codes: string[] = Object.keys(VT_HARMONY_ACTIONS);
+  let hit: string[] | undefined;
+  for (let i = 0; i < codes.length; i++) {
+    const found: string[] | undefined = VT_HARMONY_ACTIONS[codes[i]][text];
+    if (found !== undefined) {
+      if (hit !== undefined) {
+        return [];
+      }
+      hit = found;
+    }
+  }
+  return hit === undefined ? [] : hit;
 }
 
 /** 唯一负责把 native C ABI 与 IMEKit InputClient 连接起来的桥接层。 */
@@ -623,6 +638,7 @@ export class WindCoreBridge {
     const picked: FlypyCandidateItem | undefined = cands === undefined
       ? undefined
       : cands.find((item: FlypyCandidateItem): boolean => item.index === index);
+    console.info(`[FlyPY] selectCandidate index=${index} preedit=${frame === undefined ? '<none>' : frame.preedit} text=${picked === undefined ? '<none>' : picked.text}`);
     if (frame !== undefined && picked !== undefined) {
       const actions: string[] = vtConfigActions(frame.preedit, picked.text);
       if (actions.length > 0) {
@@ -634,17 +650,24 @@ export class WindCoreBridge {
         console.info(`[FlyPY] config.set async applied: ${actions.join('; ')}`);
         return;
       }
-      const harmonyActions: string[] = vtHarmonyActions(frame.preedit, picked.text);
+      let harmonyActions: string[] = vtHarmonyActions(frame.preedit, picked.text);
+      if (harmonyActions.length === 0) {
+        harmonyActions = vtHarmonyActionsUniqueByText(picked.text);
+      }
       if (harmonyActions.length > 0) {
         let needReload: boolean = false;
         for (let i = 0; i < harmonyActions.length; i++) {
           const act: string = harmonyActions[i];
           if (act.startsWith('OpenUrl:')) {
             this.openUrl(act.slice('OpenUrl:'.length));
+          } else if (act.startsWith('EmbedPreedit:')) {
+            AppStorage.setOrCreate<boolean>('flypy_embed_preedit', act === 'EmbedPreedit:true');
+            this.clearPreview();
           } else if (act === 'ReloadAsync') {
             needReload = true;
           } else {
-            this.runCommandResult(act);
+            const res: string = this.runCommandResult(act);
+            console.info(`[FlyPY] vt command ${act} -> ${res}`);
             needReload = true;
           }
         }
@@ -742,14 +765,14 @@ export class WindCoreBridge {
     this.selectCandidate(position + 1);
   }
 
-  /** 鸿蒙渠道 open()：拉起系统浏览器打开 URL。 */
+  /** 鸿蒙渠道 open()：显式 viewData action 直达默认浏览器，避免 AppSelector 触发后台启动拒绝。 */
   private openUrl(url: string): void {
     const ctx: InputMethodExtensionContext | undefined = this.appContext;
     if (ctx === undefined) {
       console.error(`[FlyPY] openUrl: no context for ${url}`);
       return;
     }
-    const want: Want = { uri: url };
+    const want: Want = { action: 'ohos.want.action.viewData', uri: url };
     ctx.startAbility(want).then(() => {
       console.info(`[FlyPY] openUrl ok: ${url}`);
     }).catch((err: BusinessError) => {
@@ -803,9 +826,34 @@ export class WindCoreBridge {
 
   /** 计算光标所在行的 [行首, 行尾] 全文绝对索引（不含换行符） */
   private currentLineInfo(client: inputMethodEngine.InputClient): LineInfo {
-    const idx: number = client.getTextIndexAtCursorSync();
-    const before: string = client.getForwardSync(2048);
-    const after: string = client.getBackwardSync(2048);
+    // 部分三方编辑控件（如 mt）未完整实现同步查询接口，逐项捕获避免一处失败拖垮整行操作。
+    let before: string = '';
+    let beforeOk: boolean = false;
+    try {
+      before = client.getForwardSync(2048);
+      beforeOk = true;
+    } catch (err) {
+      console.error(`[FlyPY] getForwardSync threw: ${JSON.stringify(err)}`);
+    }
+    let after: string = '';
+    try {
+      after = client.getBackwardSync(2048);
+    } catch (err) {
+      console.error(`[FlyPY] getBackwardSync threw: ${JSON.stringify(err)}`);
+    }
+    if (!beforeOk) {
+      throw new Error('getForwardSync unavailable');
+    }
+    let idx: number = -1;
+    try {
+      idx = client.getTextIndexAtCursorSync();
+    } catch (err) {
+      console.error(`[FlyPY] getTextIndexAtCursorSync threw: ${JSON.stringify(err)}; fallback to forward length`);
+      if (before.length >= 2048) {
+        throw new Error('getTextIndexAtCursorSync unavailable and forward truncated');
+      }
+      idx = before.length;
+    }
     const preNl: number = before.lastIndexOf('\n');
     const beforeInLine: string = before.slice(preNl + 1);
     const nextNl: number = after.indexOf('\n');

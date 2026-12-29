@@ -11,6 +11,8 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   private keyboardDelegate?: inputMethodEngine.KeyboardDelegate;
   private panel?: inputMethodEngine.Panel;
   private floatingPanel?: inputMethodEngine.Panel;
+  private creatingPanel: boolean = false;
+  private panelRetryTimer: number = -1;
   private envCallbackId: number = -1;
 
   onCreate(want: Want): void {
@@ -47,7 +49,8 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     this.keyboardDelegate.on('keyEvent', this.onKeyEvent);
     this.keyboardDelegate.on('cursorContextChange', this.onCursorContextChange);
     this.createKeyboardPanel();
-    this.createFloatingCandidatePanel();
+    // 系统限制单个 IME 只能创建一个 SOFT_KEYBOARD 面板，FLAG_CANDIDATE 无法与主键盘共存（报 code=1），
+    // 因此不再尝试创建独立候选词面板；候选栏由 KeyboardPanel 顶栏统一承载。
   }
 
   /** 自动跟随态直通系统色；手动态保持锁定不被系统色覆盖。 */
@@ -73,10 +76,18 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     AppStorage.setOrCreate<string>('flypy_cursor', `${x},${y},${height}`);
   };
 
-  private async createKeyboardPanel(): Promise<void> {
-    if (this.imeAbility === undefined) {
+  /**
+   * 创建主键盘面板。onCreate 与 onInputStart 均可调用：
+   * - 防重入（creatingPanel）与幂等（panel 已存在直接返回）；
+   * - 仅在 setUiContent 成功后才登记 this.panel，失败时销毁半成品并延迟重试一次，
+   *   避免休眠/恢复等场景下 createPanel 一次失败就永久弹不出键盘。
+   */
+  private async createKeyboardPanel(retryOnFail: boolean = true): Promise<void> {
+    if (this.imeAbility === undefined || this.panel !== undefined || this.creatingPanel) {
       return;
     }
+    this.creatingPanel = true;
+    let panel: inputMethodEngine.Panel | undefined = undefined;
     try {
       const disp = display.getDefaultDisplaySync();
       const isPhone = deviceInfo.deviceType === 'phone';
@@ -84,37 +95,31 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
       const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
       const keyHeight = Math.min(Math.round(panelVp * density), Math.round(disp.height * 0.55));
       console.warn(`[FlyPY] createPanel start, ${disp.width}x${disp.height}, device=${deviceInfo.deviceType}, panelVp=${panelVp}, keyHeight=${keyHeight}`);
-      const panel = await this.imeAbility.createPanel(this.context, {
+      const created: inputMethodEngine.Panel = await this.imeAbility.createPanel(this.context, {
         type: inputMethodEngine.PanelType.SOFT_KEYBOARD,
         flag: inputMethodEngine.PanelFlag.FLG_FIXED
       });
-      await panel.resize(disp.width, keyHeight);
-      this.panel = panel;
-      await panel.setUiContent('pages/KeyboardPanel');
+      panel = created;
+      await created.resize(disp.width, keyHeight);
+      await created.setUiContent('pages/KeyboardPanel');
+      this.panel = created;
       console.warn('[FlyPY] createPanel ready');
     } catch (err) {
       console.error(`[FlyPY] createPanel failed: ${JSON.stringify(err)}`);
-    }
-  }
-
-  /** 独立候选词态面板：显隐与位置由 FloatingCandidate 页面按 flypy_floating/flypy_cursor 控制。 */
-  private async createFloatingCandidatePanel(): Promise<void> {
-    if (this.imeAbility === undefined) {
-      return;
-    }
-    try {
-      const disp = display.getDefaultDisplaySync();
-      const panel = await this.imeAbility.createPanel(this.context, {
-        type: inputMethodEngine.PanelType.SOFT_KEYBOARD,
-        flag: inputMethodEngine.PanelFlag.FLAG_CANDIDATE
-      });
-      await panel.resize(disp.width, Math.round(56 * disp.densityPixels));
-      this.floatingPanel = panel;
-      WindCoreBridge.setFloatingPanel(panel);
-      await panel.setUiContent('pages/FloatingCandidate');
-      console.warn('[FlyPY] createFloatingCandidatePanel ready');
-    } catch (err) {
-      console.error(`[FlyPY] createFloatingCandidatePanel failed: ${JSON.stringify(err)}`);
+      if (panel !== undefined && this.imeAbility !== undefined) {
+        try {
+          this.imeAbility.destroyPanel(panel);
+        } catch (_destroyErr) {}
+      }
+      this.panel = undefined;
+      if (retryOnFail && this.panelRetryTimer < 0) {
+        this.panelRetryTimer = setTimeout(() => {
+          this.panelRetryTimer = -1;
+          this.createKeyboardPanel(false);
+        }, 300);
+      }
+    } finally {
+      this.creatingPanel = false;
     }
   }
 
@@ -123,6 +128,10 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     client: inputMethodEngine.InputClient
   ): void => {
     WindCoreBridge.getInstance().bindInputClient(client);
+    if (this.panel === undefined) {
+      console.warn('[FlyPY] onInputStart panel missing, rebuild');
+      this.createKeyboardPanel();
+    }
   };
 
   private readonly onInputStop = (): void => {
@@ -157,6 +166,10 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   };
 
   onDestroy(): void {
+    if (this.panelRetryTimer >= 0) {
+      clearTimeout(this.panelRetryTimer);
+      this.panelRetryTimer = -1;
+    }
     if (this.envCallbackId >= 0) {
       try {
         this.context.getApplicationContext().off('environment', this.envCallbackId);

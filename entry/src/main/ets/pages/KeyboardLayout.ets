@@ -397,13 +397,19 @@ function buildNumRows(): RowDef[] {
           }
         });
       } else {
+        const numActions: KeyActions = { tap: act('char', main, 0) };
+        if (hint.length > 0) {
+          // 数字键上档符号：上滑与长按直通上屏（与主键盘字母键上档一致）
+          numActions.swipeUp = act('rawChar', hint, 0);
+          numActions.longPress = act('rawChar', hint, 0);
+        }
         keys.push({
           id: 'num_' + r + '_' + c,
           slot: 'num',
           weight: 20,
           label: main,
           hint: hint,
-          actions: { tap: act('char', main, 0) }
+          actions: numActions
         });
       }
     }

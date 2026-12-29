@@ -787,12 +787,12 @@ struct KeyboardPanel {
     if (isHint) {
       return 10;
     }
-    // 上档符号保持 10vp 不变；键盘区主字号 17vp（比原 19vp 再减一号）
+    // 上档符号保持 10vp 不变；键盘区主字号 15vp（比原 17vp 再减一号）
     // 中文符号区两部分组成的成对符号（如【】、“”、……）比主字号再小两号
     if (this.activeLayer === 'zhSymbol' && text.length === 2) {
-      return 13;
+      return 11;
     }
-    return text.length > 2 ? 13 : 17;
+    return text.length > 2 ? 11 : 15;
   }
 
   /** shift 前景按状态取：有候选清屏 > 大写锁定 > 英文首字母大写 > 常态 */
@@ -932,7 +932,7 @@ struct KeyboardPanel {
         .objectFit(ImageFit.Contain)
     } else {
       Text(label)
-        .fontSize(17)
+        .fontSize(15)
         .fontColor(this.paintColor(this.palette.slots.letter.fg))
         .fontFamily('HarmonyOS Sans')
         .fontWeight(FontWeight.Medium)
@@ -949,7 +949,7 @@ struct KeyboardPanel {
         .objectFit(ImageFit.Contain)
     } else {
       Text(label)
-        .fontSize(size > 30 ? 24 : (size > 28 ? 22 : 20))
+        .fontSize(size > 30 ? 22 : (size > 28 ? 20 : 18))
         .fontColor(this.paintColor(this.palette.slots.letter.fg))
         .fontFamily('HarmonyOS Sans')
         .fontWeight(FontWeight.Medium)
@@ -959,7 +959,7 @@ struct KeyboardPanel {
   @Builder
   private candidateKeyLabel(text: string, p: PaintSpec) {
     Text(text)
-      .fontSize(22)
+      .fontSize(20)
       .fontColor(this.paintColor(p))
       .fontFamily('HarmonyOS Sans')
       .fontWeight(FontWeight.Medium)
@@ -1000,7 +1000,7 @@ struct KeyboardPanel {
             }
             Stack({ alignContent: Alignment.TopEnd }) {
               Text(this.keyFaceLabel(key))
-                .fontSize(13)
+                .fontSize(11)
                 .fontColor(this.paintColor(this.slotOfKey(key).hintFg))
                 .margin({ top: 6, right: 12 })
             }
@@ -1014,7 +1014,7 @@ struct KeyboardPanel {
         }
         if (this.popText.length > 0 && pressedState.pressedId === this.effectiveKey(key).id) {
           Text(this.popText)
-            .fontSize(28)
+            .fontSize(26)
             .fontColor('#FFFFFF')
             .backgroundColor('#CC000000')
             .borderRadius(8)
@@ -1078,9 +1078,9 @@ struct KeyboardPanel {
   private topBar() {
     Row() {
       if (this.frame.preedit.length > 0 || this.candidates.length > 0) {
-        if (this.frame.preedit.length > 0) {
+        if (!this.embed && this.frame.preedit.length > 0) {
           Text(this.frame.preedit)
-            .fontSize(16)
+            .fontSize(14)
             .fontColor(this.paintColor(this.palette.preeditFg))
             .margin({ left: 12, right: 6 })
         }
@@ -1089,15 +1089,15 @@ struct KeyboardPanel {
           ForEach(this.candidates.slice(0, 10), (item: FlypyCandidateItem, idx: number) => {
             Row() {
               Text((idx + 1).toString())
-                .fontSize(16)
+                .fontSize(14)
                 .fontColor(this.paintColor(this.palette.candidateHintFg))
                 .margin({ right: 4 })
               Text(item.text)
-                .fontSize(20)
+                .fontSize(18)
                 .fontColor(this.paintColor(idx === 0 ? this.palette.candidateFirstFg : this.palette.candidateFg))
               if (item.comment.length > 0) {
                 Text(item.comment)
-                  .fontSize(15)
+                  .fontSize(13)
                   .fontColor(this.paintColor(this.palette.candidateHintFg))
                   .margin({ left: 4 })
               }
@@ -1124,7 +1124,7 @@ struct KeyboardPanel {
       } else {
         ForEach(TOP_BAR_ITEMS, (item: TopBarItem) => {
           this.topBarItem(item)
-        }, (item: TopBarItem) => 'tb_' + this.palette.id + '_' + item.id)
+        }, (item: TopBarItem) => 'tb_' + this.palette.id + '_' + item.id + '_' + this.chineseMode + '_' + this.dark)
         Blank()
         this.topBarItem(HIDE_ITEM)
       }
@@ -1223,15 +1223,15 @@ struct KeyboardPanel {
         ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
           Row() {
             Text((idx + 1).toString())
-              .fontSize(16)
+              .fontSize(14)
               .fontColor(this.paintColor(this.palette.candidateHintFg))
               .margin({ right: 4 })
             Text(item.text)
-              .fontSize(20)
+              .fontSize(18)
               .fontColor(this.paintColor(idx === 0 ? this.palette.candidateFirstFg : this.palette.candidateFg))
             if (item.comment.length > 0) {
               Text(item.comment)
-                .fontSize(15)
+                .fontSize(13)
                 .fontColor(this.paintColor(this.palette.candidateHintFg))
                 .margin({ left: 4 })
             }
