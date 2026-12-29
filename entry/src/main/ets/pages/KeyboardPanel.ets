@@ -98,7 +98,9 @@ struct KeyboardPanel {
   @StorageLink('flypy_convenience_guide') convenienceGuide: boolean = false;
   @StorageLink('flypy_chinese') @Watch('onChineseModeChange') chineseMode: boolean = true;
   @StorageLink('flypy_clipboard_items') clipItems: string[] = [];
-  @StorageProp('flypy_dark') @Watch('onDarkChange') dark: boolean = false;
+  /** 用 @StorageLink 而非 @StorageProp：@StorageProp 本地副本易与 AppStorage 失同步，
+   *  setOrCreate 值相同时不通知，导致 @Watch('onDarkChange') 失效、日夜切换不刷新屏幕 */
+  @StorageLink('flypy_dark') @Watch('onDarkChange') dark: boolean = false;
   @StorageProp('flypy_is_phone') isPhone: boolean = false;
   @StorageProp('flypy_floating') floating: boolean = false;
   /** 功能态（含浮动态）恢复完成前不渲染顶栏，避免先按固定态露出图标栏再闪切浮动态 */
@@ -109,7 +111,7 @@ struct KeyboardPanel {
   @StorageProp('flypy_embed_preedit') embed: boolean = false;
   @StorageProp('flypy_punct_swap') @Watch('onPunctSwapChange') punctSwap: boolean = false;
   @StorageProp('flypy_candidate_expanded') expanded: boolean = false;
-  @StorageProp('flypy_theme_mode') themeMode: string = 'auto';
+  @StorageLink('flypy_theme_mode') themeMode: string = 'auto';
   /** 按键音、震动与按键提示浮标默认关闭，由功能页开关运行时打开 */
   @StorageProp('flypy_sound_on') soundOn: boolean = false;
   @StorageProp('flypy_vibrate_on') vibrateOn: boolean = false;
@@ -617,21 +619,25 @@ struct KeyboardPanel {
 
   /** 手动切日夜并锁定；长按回自动跟随 */
   private toggleTheme(): void {
-    const curDark = AppStorage.get<boolean>('flypy_dark') === true;
-    const nextDark = !curDark;
-    AppStorage.setOrCreate<string>('flypy_theme_mode', nextDark ? 'night' : 'day');
-    AppStorage.setOrCreate<boolean>('flypy_dark', nextDark);
+    const nextDark = !this.dark;
+    // 直接写 @StorageLink：双向同步回 AppStorage 且可靠触发 @Watch('onDarkChange')
+    this.themeMode = nextDark ? 'night' : 'day';
+    this.dark = nextDark;
+    console.warn(`[FlyPY] theme toggle -> ${this.themeMode} dark=${this.dark}`);
   }
 
   private resetThemeAuto(): void {
-    AppStorage.setOrCreate<string>('flypy_theme_mode', 'auto');
+    this.themeMode = 'auto';
+    let dark: boolean = false;
     try {
       const ctx = getContext(this) as common.ExtensionContext;
-      AppStorage.setOrCreate<boolean>('flypy_dark',
-        ctx.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      dark = ctx.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     } catch (_err) {
-      AppStorage.setOrCreate<boolean>('flypy_dark', false);
+      dark = false;
     }
+    this.dark = dark;
+    console.warn(`[FlyPY] theme reset -> auto dark=${dark}`);
+    this.feedback('跟随系统');
   }
 
   /** shift 中文态：有候选只清码；否则切「锁定大写」/回中文 */
@@ -997,11 +1003,11 @@ struct KeyboardPanel {
     }
     if (this.funcMenu === 'skin') {
       if (label === '淡然 · 日') {
-        AppStorage.setOrCreate<string>('flypy_theme_mode', 'day');
-        AppStorage.setOrCreate<boolean>('flypy_dark', false);
+        this.themeMode = 'day';
+        this.dark = false;
       } else if (label === '淡然 · 夜') {
-        AppStorage.setOrCreate<string>('flypy_theme_mode', 'night');
-        AppStorage.setOrCreate<boolean>('flypy_dark', true);
+        this.themeMode = 'night';
+        this.dark = true;
       } else if (label === '跟随系统') {
         this.resetThemeAuto();
       }
@@ -1343,7 +1349,7 @@ struct KeyboardPanel {
 
   /** @Builder 内不允许局部变量声明，键面绘制参数改由普通方法提供（返回值非 null，避免 null 收窄） */
   private facePaintOf($$: PressedState, isHint: boolean): PaintSpec {
-    return isHint ? this.slotOfKey($$.key, $$.pal).hintFg : this.fgOfKey($$.key, $$.pressedId, $$.pal);
+    return isHint ? this.slotOfKey($$.key, this.palette).hintFg : this.fgOfKey($$.key, $$.pressedId, this.palette);
   }
 
   private faceImageNameOf($$: PressedState, isHint: boolean): string {
@@ -1610,7 +1616,7 @@ struct KeyboardPanel {
         Stack() {
           // 功能键盘页按钮背景透明，仅画符号+文字
           if ($$.layer !== 'function') {
-            this.paintLayer(this.bgOfKey($$.key, $$.pressedId, $$.pal))
+            this.paintLayer(this.bgOfKey($$.key, $$.pressedId, this.palette))
           }
           // 功能页返回键与符号键盘共用 keyIcon 32vp 箭头，其余 15 项走「符号+文字」底座对齐
           if ($$.layer === 'function' &&
@@ -1619,11 +1625,11 @@ struct KeyboardPanel {
           } else if ($$.layer === 'num' && this.candidates.length > 0 &&
             $$.key.id === 'num_close') {
             this.candidateKeyLabel('2',
-              this.fgOfKey($$.key, $$.pressedId, $$.pal))
+              this.fgOfKey($$.key, $$.pressedId, this.palette))
           } else if ($$.layer === 'num' && this.candidates.length > 0 &&
             $$.key.id === 'num_dy') {
             this.candidateKeyLabel('1',
-              this.fgOfKey($$.key, $$.pressedId, $$.pal))
+              this.fgOfKey($$.key, $$.pressedId, this.palette))
           } else if ($$.layer === 'num' && $$.key.id === 'num_dy') {
             this.keyIcon(iconOf(this.icons, 'dy'), $$.key.label)
           } else if (this.isFunctionBackKey($$.key) ||
@@ -1656,12 +1662,12 @@ struct KeyboardPanel {
           } else if ($$.layer === 'letter' &&
             this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'num') {
             this.foreground('ϟ12',
-              this.fgOfKey($$.key, $$.pressedId, $$.pal), false)
+              this.fgOfKey($$.key, $$.pressedId, this.palette), false)
           } else if ($$.layer === 'letter' &&
             (this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'period' ||
               this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'comma')) {
             this.keyFace({
-              key: $$.key, layer: $$.layer, pal: $$.pal, pressedId: $$.pressedId,
+              key: $$.key, layer: $$.layer, pal: this.palette, pressedId: $$.pressedId,
               chinese: this.chineseMode, locked: this.shiftLocked, once: this.shiftOnce, punct: this.punctSwap
             })
           } else if ($$.layer === 'letter' &&
@@ -1678,7 +1684,7 @@ struct KeyboardPanel {
                 Text(this.keyFaceLabelOf($$.key, this.chineseMode, this.shiftLocked || this.shiftOnce, this.punctSwap))
                   .fontSize(11)
                   .fontColor(this.paintColor(
-                    this.slotOfKey($$.key, $$.pal).hintFg))
+                    this.slotOfKey($$.key, this.palette).hintFg))
                   .margin({ top: 6, right: 12 })
               }
               .width('100%')
@@ -1688,7 +1694,7 @@ struct KeyboardPanel {
             .height('100%')
           } else {
             this.keyFace({
-              key: $$.key, layer: $$.layer, pal: $$.pal, pressedId: $$.pressedId,
+              key: $$.key, layer: $$.layer, pal: this.palette, pressedId: $$.pressedId,
               chinese: this.chineseMode, locked: this.shiftLocked, once: this.shiftOnce, punct: this.punctSwap
             })
           }
@@ -2153,7 +2159,7 @@ struct KeyboardPanel {
               this.keyButton({
                 key: key,
                 layer: $$.layer,
-                pal: $$.pal,
+                pal: this.palette,
                 pressedId: $$.pressedId,
                 chinese: this.chineseMode,
                 locked: this.shiftLocked,
