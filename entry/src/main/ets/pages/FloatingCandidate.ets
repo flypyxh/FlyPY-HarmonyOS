@@ -100,6 +100,11 @@ struct FloatingCandidate {
       this.lastVisible = false;
       return;
     }
+    // 对齐清风安卓版：直通动作期间核心重载发的 hide_candidates 不收起浮窗，避免隐藏再弹起
+    if (WindCoreBridge.isDirectHold()) {
+      console.info('[FlyPY] floating panel hide suppressed during direct action');
+      return;
+    }
     this.lastDirect = this.isDirectCommand();
     const visible: boolean = this.floating && !this.expanded && !this.lastDirect && this.hasInput();
     if (visible) {

@@ -1314,9 +1314,9 @@ struct KeyboardPanel {
   @Builder
   private keyFace($$: PressedState) {
     Stack() {
-      if (this.hintOf(this.effectiveKey($$.key, $$.layer, $$.punct), $$.chinese, $$.layer).length > 0) {
+      if (this.hintOf(this.effectiveKey($$.key, $$.layer, this.punctSwap), this.chineseMode, $$.layer).length > 0) {
         Column() {
-          this.hintRow(this.hintOf(this.effectiveKey($$.key, $$.layer, $$.punct), $$.chinese, $$.layer),
+          this.hintRow(this.hintOf(this.effectiveKey($$.key, $$.layer, this.punctSwap), this.chineseMode, $$.layer),
             this.slotOfKey($$.key, $$.pal).hintFg,
             $$.layer === 'num' ? 14 : 8)
         }
@@ -1325,7 +1325,7 @@ struct KeyboardPanel {
         .justifyContent(FlexAlign.Start)
       }
       Column() {
-        this.foreground(this.keyFaceLabelOf($$.key, $$.chinese, $$.locked || $$.once, $$.punct),
+        this.foreground(this.keyFaceLabelOf($$.key, this.chineseMode, this.shiftLocked || this.shiftOnce, this.punctSwap),
           this.fgOfKey($$.key, $$.pressedId, $$.pal), false)
       }
       .width('100%')
@@ -1544,25 +1544,25 @@ struct KeyboardPanel {
           } else if ($$.key.label === '回删' ||
             $$.key.slot === 'backspace') {
             this.keyIcon(iconOf(this.icons, 'hs'), '⌫')
-          } else if (this.effectiveKey($$.key, $$.layer, $$.punct).slot === 'enter') {
+          } else if (this.effectiveKey($$.key, $$.layer, this.punctSwap).slot === 'enter') {
             this.keyIcon(iconOf(this.icons, 'hc'), '↵')
           } else if ($$.layer === 'letter' &&
-            this.effectiveKey($$.key, $$.layer, $$.punct).id === 'shift') {
-            this.keyIcon(this.shiftIconOf($$.chinese, $$.locked, $$.once),
-              this.shiftLabelOf($$.chinese, $$.locked, $$.once))
+            this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'shift') {
+            this.keyIcon(this.shiftIconOf(this.chineseMode, this.shiftLocked, this.shiftOnce),
+              this.shiftLabelOf(this.chineseMode, this.shiftLocked, this.shiftOnce))
           } else if ($$.layer === 'letter' &&
-            this.effectiveKey($$.key, $$.layer, $$.punct).id === 'num') {
+            this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'num') {
             this.foreground('ϟ12',
               this.fgOfKey($$.key, $$.pressedId, $$.pal), false)
           } else if ($$.layer === 'letter' &&
-            (this.effectiveKey($$.key, $$.layer, $$.punct).id === 'period' ||
-              this.effectiveKey($$.key, $$.layer, $$.punct).id === 'comma')) {
+            (this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'period' ||
+              this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'comma')) {
             this.keyFace({
               key: $$.key, layer: $$.layer, pal: $$.pal, pressedId: $$.pressedId,
-              chinese: $$.chinese, locked: $$.locked, once: $$.once, punct: $$.punct
+              chinese: this.chineseMode, locked: this.shiftLocked, once: this.shiftOnce, punct: this.punctSwap
             })
           } else if ($$.layer === 'letter' &&
-            this.effectiveKey($$.key, $$.layer, $$.punct).id === 'space') {
+            this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'space') {
             Stack({ alignContent: Alignment.Center }) {
               // 前景图可选，与右上角「中文 / EN」状态独立显示，二者不是互换关系
               if (iconOf(this.icons, 'space').length > 0) {
@@ -1572,7 +1572,7 @@ struct KeyboardPanel {
                   .objectFit(ImageFit.Contain)
               }
               Stack({ alignContent: Alignment.TopEnd }) {
-                Text(this.keyFaceLabelOf($$.key, $$.chinese, $$.locked || $$.once, $$.punct))
+                Text(this.keyFaceLabelOf($$.key, this.chineseMode, this.shiftLocked || this.shiftOnce, this.punctSwap))
                   .fontSize(11)
                   .fontColor(this.paintColor(
                     this.slotOfKey($$.key, $$.pal).hintFg))
@@ -1586,11 +1586,11 @@ struct KeyboardPanel {
           } else {
             this.keyFace({
               key: $$.key, layer: $$.layer, pal: $$.pal, pressedId: $$.pressedId,
-              chinese: $$.chinese, locked: $$.locked, once: $$.once, punct: $$.punct
+              chinese: this.chineseMode, locked: this.shiftLocked, once: this.shiftOnce, punct: this.punctSwap
             })
           }
           if (this.popText.length > 0 &&
-            $$.pressedId === this.effectiveKey($$.key, $$.layer, $$.punct).id) {
+            $$.pressedId === this.effectiveKey($$.key, $$.layer, this.punctSwap).id) {
             Text(this.popText)
               .fontSize(26)
               .fontColor('#FFFFFF')
@@ -1612,7 +1612,7 @@ struct KeyboardPanel {
     .layoutWeight($$.key.weight)
     .height(this.layout.rowHeight)
     .onTouch((event: TouchEvent): void => {
-      const id = this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id;
+      const id = this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap).id;
       if (event.type === TouchType.Down) {
         this.markPressed(id);
       } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
@@ -1623,35 +1623,35 @@ struct KeyboardPanel {
       GestureGroup(GestureMode.Exclusive,
         LongPressGesture({ duration: 320, repeat: false })
           .onAction((): void => {
-            this.onLongPress(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct));
+            this.onLongPress(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap));
           })
           .onActionEnd((): void => {
-            this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id);
+            this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap).id);
             this.stopRepeatDelete();
           })
           .onActionCancel((): void => {
-            this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id);
+            this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap).id);
             this.stopRepeatDelete();
           }),
         PanGesture({ distance: 20 }).onActionEnd((e: GestureEvent): void => {
-          this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id);
+          this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap).id);
           const dx = e.offsetX;
           const dy = e.offsetY;
           if (Math.abs(dx) > Math.abs(dy)) {
-            this.onSwipe(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct),
+            this.onSwipe(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap),
               dx < 0 ? 'left' : 'right');
           } else {
-            this.onSwipe(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct),
+            this.onSwipe(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap),
               dy < 0 ? 'up' : 'down');
           }
         }).onActionCancel((): void => {
-          this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id);
+          this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap).id);
           this.stopRepeatDelete();
         }),
         TapGesture({ count: 1 }).onAction((): void => {
           // 点击会消耗 shiftOnce，必须在动作前同步清按下态，防止高亮残留
           this.clearPressed();
-          this.onTap(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct));
+          this.onTap(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap));
         })
       )
     )
@@ -1725,10 +1725,11 @@ struct KeyboardPanel {
           this.topBarItem({ item: HIDE_ITEM, cn: this.chineseMode, dark: this.dark })
         }
       } else {
-        // 顶栏 key 恒定：中英图标/文字由 $$ 按引用局部刷新
+        // 顶栏 key 随中英/日夜态变化，确保「中」图标切到「EN」图标不被 Builder 参数缓存卡住
         ForEach(TOP_BAR_ITEMS, (item: TopBarItem) => {
           this.topBarItem({ item: item, cn: this.chineseMode, dark: this.dark })
-        }, (item: TopBarItem) => 'tb_' + this.palette.id + '_' + item.id + '_' + this.dark)
+        }, (item: TopBarItem) => 'tb_' + this.palette.id + '_' + item.id + '_' +
+          this.dark.toString() + '_' + this.chineseMode.toString())
         Blank()
         this.topBarItem({ item: HIDE_ITEM, cn: this.chineseMode, dark: this.dark })
       }
@@ -1768,13 +1769,13 @@ struct KeyboardPanel {
     return label;
   }
 
-  /** 顶栏功能位：单参数 $$ 按引用，中英/日夜图标与文字随状态局部刷新 */
+  /** 顶栏功能位：中英/日夜图标与文字直读组件状态，避免二层 Builder 参数缓存 */
   @Builder
   private topBarItem($$: TopBarState) {
     Row() {
       // 顶栏图片图标 24vp；☰ 为纯文字图标，字形重心偏上，下移 3vp 与图片视觉居中对齐
-      this.iconOrText(this.topBarIcon($$.item.id, $$.cn),
-        this.topBarLabel($$.item.id, $$.item.label, $$.cn, $$.dark), 24,
+      this.iconOrText(this.topBarIcon($$.item.id, this.chineseMode),
+        this.topBarLabel($$.item.id, $$.item.label, this.chineseMode, this.dark), 24,
         $$.item.id === 'menu' ? 3 : 0)
     }
     .width($$.item.id === 'cn' ? 52 : 44)
@@ -2028,7 +2029,7 @@ struct KeyboardPanel {
   @Builder
   private layerKeys($$: LayerState) {
     Column() {
-      ForEach(this.rowsOfLayer($$.layer, $$.chinese),
+      ForEach(this.rowsOfLayer($$.layer, this.chineseMode),
         (row: RowDef, rowIdx: number) => {
           Row() {
             if (row.leadWeight > 0) {
@@ -2040,12 +2041,13 @@ struct KeyboardPanel {
                 layer: $$.layer,
                 pal: $$.pal,
                 pressedId: $$.pressedId,
-                chinese: $$.chinese,
-                locked: $$.locked,
-                once: $$.once,
-                punct: $$.punct
+                chinese: this.chineseMode,
+                locked: this.shiftLocked,
+                once: this.shiftOnce,
+                punct: this.punctSwap
               })
-            }, (key: KeyDef) => 'k_' + $$.layer + '_' + rowIdx.toString() + '_' + key.id)
+            }, (key: KeyDef) => 'k_' + $$.layer + '_' + rowIdx.toString() + '_' + key.id +
+              '_' + this.chineseMode.toString() + '_' + this.punctSwap.toString())
             if (row.tailWeight > 0) {
               Row().layoutWeight(row.tailWeight)
             }

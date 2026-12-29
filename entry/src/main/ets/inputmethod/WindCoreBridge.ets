@@ -351,6 +351,18 @@ export class WindCoreBridge {
     return WindCoreBridge.INSTANCE;
   }
 
+  /**
+   * 直通动作（oqf/ovj/owm 等 SchemaSet/ConfigSet 类）执行期间的一次性视觉抑制。
+   * 核心重载会发 hide_candidates，安卓版对此只在 UI 层清空候选条、不收起键盘；
+   * 鸿蒙浮动候选窗若跟着 panel.hide()→show()，就会出现「隐藏再弹起」的抽搐。
+   * 本标志仅在直通动作窗口内保留候选视觉，核心编码与配置重载照常执行。
+   */
+  private static directHold: boolean = false;
+
+  static isDirectHold(): boolean {
+    return WindCoreBridge.directHold;
+  }
+
   init(filesDir: string, cacheDir: string, context?: Context): void {
     if (this.core !== undefined || this.initializing) {
       return;
@@ -583,6 +595,10 @@ export class WindCoreBridge {
       const env = JSON.parse(json) as CoreEvent;
       if (env.type === 'candidates') {
         const data = env.data as CandidateUpdate;
+        // 新编码/候选到达说明用户已开始下一轮输入，解除直通抑制并正常刷新
+        if (data.preedit.length > 0 || data.has_candidates) {
+          WindCoreBridge.directHold = false;
+        }
         AppStorage.setOrCreate<FlypyFrame>('flypy_frame', {
           preedit: data.preedit,
           modeLabel: data.mode_label,
@@ -594,6 +610,11 @@ export class WindCoreBridge {
         console.info(`[FlyPY] frame preedit=${data.preedit} has=${data.has_candidates} composing=${data.composing}`);
         this.refreshCandidates();
       } else if (env.type === 'hide_candidates') {
+        // 直通动作触发的核心重载会额外发一次 hide_candidates；对齐安卓候选栏常驻，不收起浮窗
+        if (WindCoreBridge.directHold) {
+          console.info('[FlyPY] hide_candidates suppressed during direct action');
+          return;
+        }
         // 便捷引导态下核心送 ' 后无候选会立刻发 hide_candidates；
         // 此时顶栏的 "' / 1.=" 是 ArkTS 侧合成的引导提示，不能被这条事件清掉。
         const guide: boolean = AppStorage.get<boolean>('flypy_convenience_guide') === true;
@@ -820,6 +841,7 @@ export class WindCoreBridge {
   /** 执行鸿蒙渠道直通动作（SchemaSet/ConfigSet/SchemaDictSet/EmbedPreedit/FloatingCandidate/OpenUrl/ReloadAsync）。 */
   private applyHarmonyActions(actions: string[], preeditLength: number): void {
     let needReload: boolean = false;
+    WindCoreBridge.directHold = true;
     for (let i = 0; i < actions.length; i++) {
       const act: string = actions[i];
       if (act.startsWith('OpenUrl:')) {
@@ -853,10 +875,14 @@ export class WindCoreBridge {
         }
       }
     }
-    this.clearCode(preeditLength);
+    // 直通动作期间核心编码照常消费，但保留浮窗候选视觉，避免 hide→show 抽搐
+    this.clearCode(preeditLength, true);
     if (needReload) {
       this.runCommandResult('ConfigReloadAsync');
     }
+    setTimeout((): void => {
+      WindCoreBridge.directHold = false;
+    }, 900);
     console.info(`[FlyPY] harmony vt applied: ${actions.join('; ')}`);
   }
 
@@ -942,7 +968,7 @@ export class WindCoreBridge {
    * 走核心退码推进状态，但不执行核心返回的 DeleteBackward/ReplaceBackward，
    * 避免误删编辑框里已上屏的文本。
    */
-  clearCode(preeditLen: number): void {
+  clearCode(preeditLen: number, keepCandidates: boolean = false): void {
     if (this.core !== undefined) {
       const maxSteps = Math.max(preeditLen, 1) + 2;
       for (let i = 0; i < maxSteps; i++) {
@@ -965,11 +991,13 @@ export class WindCoreBridge {
         }
       }
     }
-    this.clearPreview();
-    AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
-    AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
-    AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
-    console.info('[FlyPY] clearCode -> core cleared, editor untouched');
+    if (!keepCandidates) {
+      this.clearPreview();
+      AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
+      AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+      AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
+    }
+    console.info(`[FlyPY] clearCode -> core cleared, editor untouched, keepCandidates=${keepCandidates}`);
   }
 
   /** 中文态 shift 锁定大写时：字母直接上屏大写，不进编码 */
