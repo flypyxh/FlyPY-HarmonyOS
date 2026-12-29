@@ -34,6 +34,21 @@ export interface FlypyCandidateItem {
   comment: string;
 }
 
+export interface FloatingWindowMetrics {
+  w: number;
+  h: number;
+  vertical: boolean;
+}
+
+/** 浮动候选窗尺寸：横排仅两候选宽；超过两个改竖排、单行高度压缩 */
+export function floatingWindowMetrics(density: number, candCount: number): FloatingWindowMetrics {
+  const vertical: boolean = candCount > 2;
+  const w: number = Math.round((vertical ? 176 : 196) * density);
+  const lines: number = Math.min(candCount, 5);
+  const h: number = Math.round((vertical ? 34 + lines * 30 : 38) * density);
+  return { w: w, h: h, vertical: vertical };
+}
+
 interface CoreEvent {
   type: string;
   data: Object;
@@ -210,6 +225,17 @@ export class WindCoreBridge {
   private static readonly INSTANCE: WindCoreBridge = new WindCoreBridge();
   private static floatingPanel?: inputMethodEngine.Panel;
   private static keyboardController?: inputMethodEngine.KeyboardController;
+  private static keyboardHeightHook?: (floating: boolean) => void;
+
+  static setKeyboardHeightHook(hook: ((floating: boolean) => void) | undefined): void {
+    WindCoreBridge.keyboardHeightHook = hook;
+  }
+
+  static applyKeyboardHeight(floating: boolean): void {
+    if (WindCoreBridge.keyboardHeightHook !== undefined) {
+      WindCoreBridge.keyboardHeightHook(floating);
+    }
+  }
 
   static setFloatingPanel(panel: inputMethodEngine.Panel | undefined): void {
     WindCoreBridge.floatingPanel = panel;
@@ -496,9 +522,19 @@ export class WindCoreBridge {
         console.info(`[FlyPY] frame preedit=${data.preedit} has=${data.has_candidates} composing=${data.composing}`);
         this.refreshCandidates();
       } else if (env.type === 'hide_candidates') {
-        AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
-        AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
-        AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
+        // 便捷引导态下核心送 ' 后无候选会立刻发 hide_candidates；
+        // 此时顶栏的 "' / 1.=" 是 ArkTS 侧合成的引导提示，不能被这条事件清掉。
+        const guide: boolean = AppStorage.get<boolean>('flypy_convenience_guide') === true;
+        const curFrame = AppStorage.get<FlypyFrame>('flypy_frame');
+        const curCands = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
+        const emptyGuide: boolean = guide && curFrame !== undefined && curFrame.preedit.length === 0 &&
+          curCands !== undefined && curCands.length === 0;
+        console.info(`[FlyPY] hide_candidates guide=${guide} keepGuide=${emptyGuide}`);
+        if (!emptyGuide) {
+          AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
+          AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+          AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
+        }
       } else if (env.type === 'status') {
         const status = env.data as InputStatus;
         AppStorage.setOrCreate<boolean>('flypy_chinese', status.chinese_mode);
@@ -699,6 +735,16 @@ export class WindCoreBridge {
     return true;
   }
 
+  /** 浮动候选窗形态统一入口：同步 AppStorage 并持久化，切应用/切输入法回来后保持设定 */
+  setFloatingMode(on: boolean): void {
+    AppStorage.setOrCreate<boolean>('flypy_floating', on);
+    if (on) {
+      AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
+    }
+    this.saveFunctionState('flypy_floating', on);
+    WindCoreBridge.applyKeyboardHeight(on);
+  }
+
   /** 执行鸿蒙渠道直通动作（SchemaSet/ConfigSet/SchemaDictSet/EmbedPreedit/FloatingCandidate/OpenUrl/ReloadAsync）。 */
   private applyHarmonyActions(actions: string[], preeditLength: number): void {
     let needReload: boolean = false;
@@ -710,11 +756,7 @@ export class WindCoreBridge {
         AppStorage.setOrCreate<boolean>('flypy_embed_preedit', act === 'EmbedPreedit:true');
         this.clearPreview();
       } else if (act.startsWith('FloatingCandidate:')) {
-        const floating: boolean = act === 'FloatingCandidate:true';
-        AppStorage.setOrCreate<boolean>('flypy_floating', floating);
-        if (floating) {
-          AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
-        }
+        this.setFloatingMode(act === 'FloatingCandidate:true');
       } else if (act === 'ReloadAsync') {
         needReload = true;
       } else {
@@ -860,6 +902,7 @@ export class WindCoreBridge {
       return;
     }
     this.lastCommit = text;
+    console.info(`[FlyPY] insertTextRaw text=${text}`);
     this.client.insertText(text);
   }
 
@@ -1192,7 +1235,7 @@ export class WindCoreBridge {
       const st = JSON.parse(raw) as Record<string, boolean | string>;
       const boolKeys: string[] = [
         'flypy_s2t_on', 'flypy_full_width', 'flypy_chinese_punct',
-        'flypy_split_on', 'flypy_dual_lookup_on',
+        'flypy_split_on', 'flypy_dual_lookup_on', 'flypy_floating',
         'flypy_sound_on', 'flypy_vibrate_on', 'flypy_pop_on'
       ];
       for (let i = 0; i < boolKeys.length; i++) {
@@ -1204,6 +1247,7 @@ export class WindCoreBridge {
       if (typeof st['flypy_func_level'] === 'string') {
         AppStorage.setOrCreate<string>('flypy_func_level', st['flypy_func_level'] as string);
       }
+      WindCoreBridge.applyKeyboardHeight(AppStorage.get<boolean>('flypy_floating') === true);
       console.info(`[FlyPY] func state restored: ${raw}`);
     } catch (err) {
       console.error(`[FlyPY] initFuncState failed: ${JSON.stringify(err)}`);

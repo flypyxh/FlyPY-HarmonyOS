@@ -455,7 +455,7 @@ interface FunctionDef {
 }
 const FUNCTION_ROWS: FunctionDef[][] = [
   [
-    { label: '音效', symbol: '❄', action: 'sound' },
+    { label: '音效', symbol: '❅', action: 'sound' },
     { label: '简繁', symbol: '·汉·', action: 's2t' },
     { label: '键盘', symbol: '日', action: 'keyboard' },
     { label: '', symbol: '↗', action: 'back' }
@@ -464,19 +464,19 @@ const FUNCTION_ROWS: FunctionDef[][] = [
     { label: '震动', symbol: '#', action: 'vibrate' },
     { label: '全半', symbol: '◐', action: 'width' },
     { label: '皮肤', symbol: '▣', action: 'skin' },
-    { label: '初学', symbol: '❄', action: 'beginner' }
+    { label: '初学', symbol: '❅', action: 'beginner' }
   ],
   [
     { label: '动画', symbol: '●', action: 'animation' },
     { label: '中英', symbol: '，。', action: 'chinese' },
-    { label: '切分', symbol: '❄', action: 'split' },
-    { label: '常规', symbol: '❄', action: 'normal' }
+    { label: '切分', symbol: '❅', action: 'split' },
+    { label: '常规', symbol: '❅', action: 'normal' }
   ],
   [
     { label: '设置', symbol: '⚙', action: 'settings' },
     { label: '候选', symbol: '□', action: 'candidate' },
     { label: '暗库', symbol: '◇', action: 'darkLib' },
-    { label: '熟手', symbol: '❄', action: 'expert' }
+    { label: '熟手', symbol: '❅', action: 'expert' }
   ]
 ];
 

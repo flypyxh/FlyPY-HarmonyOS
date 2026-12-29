@@ -1,4 +1,5 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
+import { image } from '@kit.ImageKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { media } from '@kit.MediaKit';
 import { audio } from '@kit.AudioKit';
@@ -28,6 +29,9 @@ interface PressedState {
   pressedId: string;
   face: string;
   hint: string;
+  /** 直接在 @Builder 参数中读取中英/shift 态，建立 UI 依赖；ForEach key 保持恒定避免整键盘重建 */
+  chinese: boolean;
+  shifted: boolean;
 }
 /** 功能页符号双态：on=true 显示青绿启用符号，on=false 显示黑色关闭符号 */
 interface FunctionState {
@@ -101,6 +105,8 @@ struct KeyboardPanel {
   @State private palette: PaletteDef = DAY_PALETTE;
   @State private icons: TopIcons = DAY_ICONS;
   @State @Watch('onActiveLayerChange') private activeLayer: string = 'letter';
+  /** 皮肤背景与图标预解码缓存：切层时 Image 直接吃 PixelMap，避免异步解码造成半绘制闪帧 */
+  private pixelCache: Map<string, image.PixelMap> = new Map();
   @State private clipInput: string = '';
   @State private shiftLocked: boolean = false;
   @State private shiftOnce: boolean = false;
@@ -146,6 +152,7 @@ struct KeyboardPanel {
   }
 
   aboutToAppear(): void {
+    this.preloadSkinImages();
     if (AppStorage.get<boolean>('flypy_dark') === undefined) {
       try {
         const ctx = getContext(this) as common.ExtensionContext;
@@ -379,6 +386,47 @@ struct KeyboardPanel {
       case 'vt_urf': return $r('app.media.vt_urf');
       case 'vt_urf_ye': return $r('app.media.vt_urf_ye');
       default: return $r('app.media.bdb');
+    }
+  }
+
+  /** 优先返回预解码的 PixelMap，未命中时退回 Resource */
+  private imageSrcOf(name: string): image.PixelMap | Resource {
+    const pm: image.PixelMap | undefined = this.pixelCache.get(name);
+    return pm === undefined ? this.resourceOf(name) : pm;
+  }
+
+  /** 键盘创建时一次性把皮肤 .9 背景与前景图标解码进内存，消除切层/切主题时的 Image 异步解码闪帧 */
+  private preloadSkinImages(): void {
+    const names: string[] = [
+      'bdb', 'bdb_ax', 'bdb_ax_ye', 'bdb_ye', 'gnb', 'gnb_ax', 'gnb_ax_ye', 'gnb_ye',
+      'hcb', 'hcb_ax', 'hcb_ye', 'key', 'key_ax', 'kgb', 'kgb_ax', 'kgb_ax_ye', 'kgb_ye',
+      'tb_caps', 'tb_caps_ye', 'tb_dx', 'tb_dx_ye', 'tb_dy', 'tb_dy_ye', 'tb_en', 'tb_en_ye',
+      'tb_esc', 'tb_esc_ye', 'tb_fh', 'tb_fh_ye', 'tb_hc', 'tb_hc_ye', 'tb_hs', 'tb_hs_ye',
+      'tb_kg', 'tb_kg_ye', 'tb_kgyz', 'tb_kgyz_ye', 'vt_back', 'vt_back_ye', 'vt_clip',
+      'vt_clip_ye', 'vt_cn', 'vt_cn_ye', 'vt_day', 'vt_day_ye', 'vt_en', 'vt_en_ye',
+      'vt_hide', 'vt_hide_ye', 'vt_open', 'vt_open_ye', 'vt_urf', 'vt_urf_ye'
+    ];
+    try {
+      const ctx = getContext(this) as common.ExtensionContext;
+      const rm = ctx.resourceManager;
+      for (let i = 0; i < names.length; i++) {
+        const name: string = names[i];
+        if (this.pixelCache.has(name)) {
+          continue;
+        }
+        try {
+          const res: Resource = this.resourceOf(name);
+          const buf: ArrayBuffer = rm.getMediaContentSync(Number(res.id)).buffer as ArrayBuffer;
+          const src: image.ImageSource = image.createImageSource(buf);
+          this.pixelCache.set(name, src.createPixelMapSync());
+          src.releaseSync();
+        } catch (err) {
+          console.warn(`[FlyPY] preload skin image ${name} failed: ${JSON.stringify(err)}`);
+        }
+      }
+      console.info(`[FlyPY] skin images preloaded=${this.pixelCache.size}/${names.length}`);
+    } catch (err) {
+      console.error(`[FlyPY] preloadSkinImages failed: ${JSON.stringify(err)}`);
     }
   }
 
@@ -652,10 +700,7 @@ struct KeyboardPanel {
         this.toggleTheme();
         break;
       case 'candidateMode':
-        AppStorage.setOrCreate<boolean>('flypy_floating', !this.floating);
-        if (!this.floating) {
-          AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
-        }
+        WindCoreBridge.getInstance().setFloatingMode(!this.floating);
         break;
       case 'preeditMode':
         AppStorage.setOrCreate<boolean>('flypy_embed_preedit', !this.embed);
@@ -713,7 +758,7 @@ struct KeyboardPanel {
 
   /** 功能页符号双态：青绿=启用、黑色=关闭（与清风功能页一致） */
   private functionState(name: string): FunctionState {
-    const off = '❄';
+    const off = '❅';
     switch (name) {
       case 'sound':
         return { symbol: this.soundOn ? '♪' : off, on: this.soundOn };
@@ -839,10 +884,7 @@ struct KeyboardPanel {
         break;
       case 'candidate': {
         const next = !this.floating;
-        AppStorage.setOrCreate<boolean>('flypy_floating', next);
-        if (next) {
-          AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
-        }
+        bridge.setFloatingMode(next);
         this.feedback(next ? '浮动候选窗' : '固定候选窗');
         break;
       }
@@ -1157,7 +1199,7 @@ struct KeyboardPanel {
   @Builder
   private paintLayer(p: PaintSpec) {
     if (p.image !== null) {
-      Image(this.resourceOf(p.image.name))
+      Image(this.imageSrcOf(p.image.name))
         .width('100%')
         .height('100%')
         .objectFit(ImageFit.Fill)
@@ -1185,9 +1227,9 @@ struct KeyboardPanel {
   @Builder
   private keyFace(key: KeyDef, state: PressedState) {
     Stack() {
-      if (this.effectiveKey(this.liveKey(key)).hint.length > 0) {
+      if (state.hint.length > 0) {
         Column() {
-          this.hintRow(this.effectiveKey(this.liveKey(key)).hint, this.slotOfKey(key).hintFg,
+          this.hintRow(state.hint, this.slotOfKey(key).hintFg,
             this.activeLayer === 'num' ? 14 : 8)
         }
         .width('100%')
@@ -1195,7 +1237,7 @@ struct KeyboardPanel {
         .justifyContent(FlexAlign.Start)
       }
       Column() {
-        this.foreground(this.keyFaceLabel(this.liveKey(key)), this.fgOfKey(key, state.pressedId), false)
+        this.foreground(state.face, this.fgOfKey(key, state.pressedId), false)
       }
       .width('100%')
       .height('100%')
@@ -1209,7 +1251,7 @@ struct KeyboardPanel {
   @Builder
   private foreground(text: string, p: PaintSpec, isHint: boolean) {
     if (p.image !== null) {
-      Image(this.resourceOf(p.image.name))
+      Image(this.imageSrcOf(p.image.name))
         .width(isHint ? 24 : 32)
         .height(isHint ? 24 : 32)
         .objectFit(ImageFit.Contain)
@@ -1232,7 +1274,7 @@ struct KeyboardPanel {
   @Builder
   private keyIcon(icon: string, label: string) {
     if (icon.length > 0) {
-      Image(this.resourceOf(icon))
+      Image(this.imageSrcOf(icon))
         .width(32)
         .height(32)
         .objectFit(ImageFit.Contain)
@@ -1249,7 +1291,7 @@ struct KeyboardPanel {
   @Builder
   private iconOrText(icon: string, label: string, size: number, textOffsetY: number) {
     if (icon.length > 0) {
-      Image(this.resourceOf(icon))
+      Image(this.imageSrcOf(icon))
         .width(size)
         .height(size)
         .objectFit(ImageFit.Contain)
@@ -1289,14 +1331,14 @@ struct KeyboardPanel {
   private functionCell(key: KeyDef) {
     Column() {
       if (this.isFunctionBackKey(key)) {
-        Image(this.resourceOf(iconOf(this.icons, 'back')))
+        Image(this.imageSrcOf(iconOf(this.icons, 'back')))
           .width(18)
           .height(18)
           .objectFit(ImageFit.Contain)
       } else {
         if (this.functionStateOfKey(key).symbol.length > 0) {
           Text(this.functionStateOfKey(key).symbol)
-            .fontSize(this.functionStateOfKey(key).symbol.length > 1 ? 14 : 16)
+            .fontSize(this.functionStateOfKey(key).symbol.length > 1 ? 12 : 14)
             .fontColor(this.functionStateOfKey(key).on
               ? '#008080' : this.paintColor(this.slotOfKey(key).fg))
             .fontFamily('HarmonyOS Sans')
@@ -1408,13 +1450,13 @@ struct KeyboardPanel {
           Stack({ alignContent: Alignment.Center }) {
             // 前景图可选，与右上角「中文 / EN」状态独立显示，二者不是互换关系
             if (iconOf(this.icons, 'space').length > 0) {
-              Image(this.resourceOf(iconOf(this.icons, 'space')))
+              Image(this.imageSrcOf(iconOf(this.icons, 'space')))
                 .width(140)
                 .height(70)
                 .objectFit(ImageFit.Contain)
             }
             Stack({ alignContent: Alignment.TopEnd }) {
-              Text(this.keyFaceLabel(this.liveKey(key)))
+              Text(pressedState.face)
                 .fontSize(11)
                 .fontColor(this.paintColor(this.slotOfKey(key).hintFg))
                 .margin({ top: 6, right: 12 })
@@ -1888,7 +1930,9 @@ struct KeyboardPanel {
                   this.keyButton(key, {
                     pressedId: this.pressedId,
                     face: this.keyFaceLabel(key),
-                    hint: this.effectiveKey(key).hint
+                    hint: this.effectiveKey(key).hint,
+                    chinese: this.chineseMode,
+                    shifted: this.shiftLocked || this.shiftOnce
                   })
                 // key 不随 chineseMode / shift 态变化：中英切换不销毁重建任何键位，
                 // 键面大小写、空格中英、上档提示由 keyButton/keyFace 内部直接读状态局部刷新
@@ -2041,17 +2085,10 @@ struct KeyboardPanel {
 
   build() {
     Column() {
-      // 浮动候选窗态隐藏固定候选窗，但保留等高透明占位，保证键盘区不上移、不被拉高；
+      // 浮动候选窗态彻底隐藏固定候选窗（主面板同步减去 topHeight，按键尺寸与位置不变）；
       // 直通候选临时露出顶栏以点回固定；候选展开态隐藏顶栏，整块面板交给展开候选/键盘区
-      if (!this.expanded) {
-        if (this.floating && !this.isDirectCommandCandidates()) {
-          Row()
-            .width('100%')
-            .height(this.layout.topHeight)
-            .backgroundColor(Color.Transparent)
-        } else {
-          this.topBar()
-        }
+      if (!this.expanded && (!this.floating || this.isDirectCommandCandidates())) {
+        this.topBar()
       }
       this.keyArea()
       if (!this.isPhone) {

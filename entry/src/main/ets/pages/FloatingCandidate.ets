@@ -1,6 +1,6 @@
 import { display } from '@kit.ArkUI';
 import { inputMethodEngine } from '@kit.IMEKit';
-import { FlypyCandidateItem, FlypyFrame, WindCoreBridge } from '../inputmethod/WindCoreBridge';
+import { FloatingWindowMetrics, floatingWindowMetrics, FlypyCandidateItem, FlypyFrame, WindCoreBridge } from '../inputmethod/WindCoreBridge';
 import { DAY_PALETTE, NIGHT_PALETTE, PaintSpec, PaletteDef } from './SkinPalette';
 
 const EMPTY_FRAME: FlypyFrame = {
@@ -16,17 +16,19 @@ const EMPTY_FRAME: FlypyFrame = {
 @Entry
 @Component
 struct FloatingCandidate {
-  @StorageLink('flypy_frame') frame: FlypyFrame = EMPTY_FRAME;
-  @StorageLink('flypy_candidates') @Watch('onCandidatesChange') candidates: FlypyCandidateItem[] = [];
-  @StorageLink('flypy_convenience_guide') convenienceGuide: boolean = false;
+  @StorageLink('flypy_frame') @Watch('syncPanel') frame: FlypyFrame = EMPTY_FRAME;
+  @StorageLink('flypy_candidates') @Watch('syncPanel') candidates: FlypyCandidateItem[] = [];
+  @StorageLink('flypy_convenience_guide') @Watch('syncPanel') convenienceGuide: boolean = false;
   @StorageProp('flypy_dark') @Watch('onDarkChange') dark: boolean = false;
   @StorageProp('flypy_floating') @Watch('syncPanel') floating: boolean = false;
   @StorageProp('flypy_candidate_expanded') @Watch('syncPanel') expanded: boolean = false;
   @StorageProp('flypy_embed_preedit') embed: boolean = false;
   @StorageProp('flypy_cursor') @Watch('onCursorChange') cursor: string = '';
+  @StorageProp('flypy_floating_seq') @Watch('syncPanel') reviveSeq: number = 0;
   @StorageProp('flypy_is_phone') isPhone: boolean = false;
   @State private palette: PaletteDef = DAY_PALETTE;
   private lastDirect: boolean = false;
+  private lastVisible: boolean = false;
 
   private onDarkChange(): void {
     this.palette = this.dark ? NIGHT_PALETTE : DAY_PALETTE;
@@ -34,6 +36,11 @@ struct FloatingCandidate {
 
   private paintColor(p: PaintSpec): string {
     return p.image === null && p.color.length > 0 ? p.color : '#00000000';
+  }
+
+  /** 只有正在输入（编码/候选/引导态）时才需要露出浮窗 */
+  private hasInput(): boolean {
+    return this.frame.preedit.length > 0 || this.candidates.length > 0 || this.convenienceGuide;
   }
 
   /** 直通命令候选（固定/浮动候选窗）交给主键盘顶栏临时露出，保证一定能点回固定态 */
@@ -47,13 +54,18 @@ struct FloatingCandidate {
     return false;
   }
 
+  private metrics(): FloatingWindowMetrics {
+    const disp = display.getDefaultDisplaySync();
+    const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
+    return floatingWindowMetrics(density, this.candidates.length);
+  }
+
   /** 按光标坐标定位：手机优先光标上方，上方空间不足放下方；平板放光标下方。 */
   private reposition(panel: inputMethodEngine.Panel): void {
     try {
       const disp = display.getDefaultDisplaySync();
       const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
-      const winH = Math.round(56 * density);
-      const winW = Math.round(disp.width * 0.9);
+      const m: FloatingWindowMetrics = this.metrics();
       const parts = this.cursor.split(',');
       let x = Math.round(disp.width * 0.05);
       let y = Math.round(disp.height * 0.3);
@@ -62,15 +74,15 @@ struct FloatingCandidate {
         const cy = Number(parts[1]);
         const ch = Number(parts[2]);
         if (!isNaN(cx) && !isNaN(cy) && !isNaN(ch)) {
-          x = Math.max(0, Math.min(cx - Math.round(winW / 2), disp.width - winW));
-          const above = cy - winH - Math.round(8 * density);
+          x = Math.max(0, Math.min(cx - Math.round(m.w / 2), disp.width - m.w));
+          const above = cy - m.h - Math.round(8 * density);
           const below = cy + ch + Math.round(8 * density);
           y = this.isPhone
-            ? (above >= 0 ? above : Math.min(disp.height - winH, below))
-            : Math.min(disp.height - winH, below);
+            ? (above >= 0 ? above : Math.min(disp.height - m.h, below))
+            : Math.min(disp.height - m.h, below);
         }
       }
-      panel.resize(winW, winH)
+      panel.resize(m.w, m.h)
         .then((): Promise<void> => panel.moveTo(Math.round(x), Math.round(y)))
         .catch((err: Object): void => {
           console.error(`[FlyPY] floating reposition failed: ${JSON.stringify(err)}`);
@@ -80,21 +92,28 @@ struct FloatingCandidate {
     }
   }
 
-  /** 浮窗显隐：浮动态且候选未展开、非直通候选时显示；否则隐藏。 */
+  /** 浮窗显隐：浮动态、有输入、候选未展开、非直通候选时显示；切应用重建后由 reviveSeq 重新同步 */
   private syncPanel(): void {
     const panel = WindCoreBridge.getFloatingPanel();
     if (panel === undefined) {
+      this.lastVisible = false;
       return;
     }
     this.lastDirect = this.isDirectCommand();
-    if (this.floating && !this.expanded && !this.lastDirect) {
+    const visible: boolean = this.floating && !this.expanded && !this.lastDirect && this.hasInput();
+    if (visible) {
       this.reposition(panel);
-      panel.show()
-        .then((): void => { console.info('[FlyPY] floating panel show'); })
-        .catch((err: Object): void => {
-          console.error(`[FlyPY] floating panel show failed: ${JSON.stringify(err)}`);
-        });
-    } else {
+      if (!this.lastVisible) {
+        this.lastVisible = true;
+        panel.show()
+          .then((): void => { console.info('[FlyPY] floating panel show'); })
+          .catch((err: Object): void => {
+            this.lastVisible = false;
+            console.error(`[FlyPY] floating panel show failed: ${JSON.stringify(err)}`);
+          });
+      }
+    } else if (this.lastVisible) {
+      this.lastVisible = false;
       panel.hide()
         .catch((err: Object): void => {
           console.error(`[FlyPY] floating panel hide failed: ${JSON.stringify(err)}`);
@@ -102,75 +121,115 @@ struct FloatingCandidate {
     }
   }
 
-  /** 仅在直通候选出现/消失的边界切换浮窗显隐，避免每次候选刷新重复 show/hide */
-  private onCandidatesChange(): void {
-    const direct: boolean = this.isDirectCommand();
-    if (direct !== this.lastDirect) {
-      this.syncPanel();
-    }
-  }
-
   private onCursorChange(): void {
     const panel = WindCoreBridge.getFloatingPanel();
-    if (panel !== undefined && this.floating && !this.expanded && !this.isDirectCommand()) {
+    if (panel !== undefined && this.floating && !this.expanded && !this.lastDirect && this.hasInput()) {
       this.reposition(panel);
     }
   }
 
   aboutToAppear(): void {
     this.onDarkChange();
+    this.lastVisible = false;
     this.syncPanel();
+  }
+
+  private pick(item: FlypyCandidateItem): void {
+    AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
+    if (!WindCoreBridge.getInstance().dispatchHarmonyCandidate(
+      this.frame.preedit, item.text, this.frame.preedit.length)) {
+      WindCoreBridge.getInstance().selectCandidate(item.index);
+    }
+  }
+
+  @Builder
+  private candidateItem(item: FlypyCandidateItem, idx: number): void {
+    Row() {
+      Text((idx + 1).toString())
+        .fontSize(11)
+        .fontColor(this.paintColor(this.palette.candidateHintFg))
+        .margin({ right: 3 })
+      Text(item.text)
+        .fontSize(16)
+        .fontColor(this.paintColor(idx === 0 ? this.palette.candidateFirstFg : this.palette.candidateFg))
+      if (item.comment.length > 0) {
+        Text(item.comment)
+          .fontSize(11)
+          .fontColor(this.paintColor(this.palette.candidateHintFg))
+          .margin({ left: 3 })
+      }
+    }
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.pick(item);
+    })
+  }
+
+  @Builder
+  private preeditLine(): void {
+    if (!this.embed && (this.frame.preedit.length > 0 || this.convenienceGuide)) {
+      Text(this.convenienceGuide ? "'" + this.frame.preedit : this.frame.preedit)
+        .fontSize(13)
+        .fontColor(this.paintColor(this.palette.preeditFg))
+        .margin({ left: 8, right: 6 })
+    }
+  }
+
+  @Builder
+  private guideItem(): void {
+    Row() {
+      Text('1')
+        .fontSize(11)
+        .fontColor(this.paintColor(this.palette.candidateHintFg))
+        .margin({ right: 3 })
+      Text('=')
+        .fontSize(16)
+        .fontColor(this.paintColor(this.palette.candidateFirstFg))
+    }
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
+      WindCoreBridge.getInstance().clearCode(this.frame.preedit.length);
+      WindCoreBridge.getInstance().insertTextRaw('=');
+    })
   }
 
   build() {
     Column() {
-      Row() {
-        // 非嵌入编码方式：左侧编码区；便捷引导态固定显示单引号前缀
-        if (!this.embed && (this.frame.preedit.length > 0 || this.convenienceGuide)) {
-          Text(this.convenienceGuide ? "'" + this.frame.preedit : this.frame.preedit)
-            .fontSize(16)
-            .fontColor(this.paintColor(this.palette.preeditFg))
-            .margin({ left: 12, right: 8 })
-        }
+      if (this.metrics().vertical) {
+        // 超过两个候选改竖排：编码单独占首行，候选逐行排列（最多 5 条）
+        this.preeditLine()
+        ForEach(this.candidates.slice(0, 5), (item: FlypyCandidateItem, idx: number) => {
+          Row() {
+            this.candidateItem(item, idx)
+          }
+          .width('100%')
+          .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+        }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
+      } else {
         Row() {
-          ForEach(this.candidates, (item: FlypyCandidateItem, idx: number) => {
-            Row() {
-              Text((idx + 1).toString())
-                .fontSize(12)
-                .fontColor(this.paintColor(this.palette.candidateHintFg))
-                .margin({ right: 4 })
-              Text(item.text)
-                .fontSize(18)
-                .fontColor(this.paintColor(idx === 0 ? this.palette.candidateFirstFg : this.palette.candidateFg))
-              if (item.comment.length > 0) {
-                Text(item.comment)
-                  .fontSize(13)
-                  .fontColor(this.paintColor(this.palette.candidateHintFg))
-                  .margin({ left: 4 })
-              }
+          this.preeditLine()
+          Row() {
+            if (this.convenienceGuide && this.candidates.length === 0) {
+              this.guideItem()
+            } else {
+              ForEach(this.candidates.slice(0, 2), (item: FlypyCandidateItem, idx: number) => {
+                this.candidateItem(item, idx)
+              }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
             }
-            .alignItems(VerticalAlign.Bottom)
-            .padding({ left: 6, right: 12 })
-            .onClick(() => {
-              AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
-              if (!WindCoreBridge.getInstance().dispatchHarmonyCandidate(
-                this.frame.preedit, item.text, this.frame.preedit.length)) {
-                WindCoreBridge.getInstance().selectCandidate(item.index);
-              }
-            })
-          }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
+          }
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Start)
         }
-        .justifyContent(FlexAlign.Start)
-        .layoutWeight(1)
+        .width('100%')
+        .height('100%')
+        .alignItems(VerticalAlign.Center)
       }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.paintColor(this.palette.candidateBg))
-      .borderRadius(16)
-      .alignItems(VerticalAlign.Center)
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+    .backgroundColor(this.paintColor(this.palette.candidateBg))
+    .borderRadius(14)
+    .padding({ left: 4, right: 4, top: 2, bottom: 2 })
   }
 }

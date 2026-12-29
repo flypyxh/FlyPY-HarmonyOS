@@ -4,7 +4,7 @@ import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { InputMethodExtensionAbility, inputMethodEngine } from '@kit.IMEKit';
 import { Action, KeyEvent } from '@kit.InputKit';
 import { display } from '@kit.ArkUI';
-import { WindCoreBridge } from './WindCoreBridge';
+import { FloatingWindowMetrics, floatingWindowMetrics, FlypyCandidateItem, WindCoreBridge } from './WindCoreBridge';
 
 export default class WindInputMethodAbility extends InputMethodExtensionAbility {
   private imeAbility?: inputMethodEngine.InputMethodAbility;
@@ -20,6 +20,8 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   private cursorH: number = 0;
   private hasCursor: boolean = false;
   private envCallbackId: number = -1;
+  private keyboardFullHeight: number = 0;
+  private keyboardWidth: number = 0;
 
 
   onCreate(want: Want): void {
@@ -44,6 +46,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     AppStorage.setOrCreate<boolean>('flypy_auto_num', false);
     AppStorage.setOrCreate<number>('flypy_auto_num_seq', 0);
     AppStorage.setOrCreate<number>('flypy_reset_layer', 0);
+    AppStorage.setOrCreate<number>('flypy_floating_seq', 0);
     console.warn(`[FlyPY] isPhone=${isPhone}`);
     this.applyColorMode(this.context.config.colorMode);
     try {
@@ -60,6 +63,9 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     const bridge = WindCoreBridge.getInstance();
     bridge.init(this.context.filesDir, this.context.cacheDir, this.context);
     console.warn('[FlyPY] IME onCreate, native=' + bridge.version());
+    WindCoreBridge.setKeyboardHeightHook((floating: boolean): void => {
+      this.applyKeyboardHeight(floating);
+    });
 
     this.imeAbility = inputMethodEngine.getInputMethodAbility();
     this.keyboardDelegate = inputMethodEngine.getKeyboardDelegate();
@@ -113,9 +119,9 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     let panel: inputMethodEngine.Panel | undefined = undefined;
     try {
       const disp = display.getDefaultDisplaySync();
-      const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
-      const winH = Math.round(56 * density);
-      const winW = Math.round(disp.width * 0.9);
+      const cands = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
+      const m: FloatingWindowMetrics = floatingWindowMetrics(
+        disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160), cands === undefined ? 0 : cands.length);
       const created: inputMethodEngine.Panel = await this.imeAbility.createPanel(this.context, {
         type: inputMethodEngine.PanelType.STATUS_BAR,
         flag: floatingFlag
@@ -123,11 +129,12 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
           : inputMethodEngine.PanelFlag.FLG_FIXED
       });
       panel = created;
-      await created.resize(winW, winH);
+      await created.resize(m.w, m.h);
       this.floatingPanel = created;
       WindCoreBridge.setFloatingPanel(created);
       await created.setUiContent('pages/FloatingCandidate');
-      console.warn(`[FlyPY] createFloatingCandidatePanel ready flag=${floatingFlag ? 'FLOATING' : 'FIXED'}`);
+      this.notifyFloatingRevive();
+      console.warn(`[FlyPY] createFloatingCandidatePanel ready flag=${floatingFlag ? 'FLOATING' : 'FIXED'} size=${m.w}x${m.h}`);
     } catch (err) {
       console.error(`[FlyPY] createFloatingCandidatePanel failed flag=${floatingFlag}: ${JSON.stringify(err)}`);
       if (panel !== undefined && this.imeAbility !== undefined) {
@@ -154,6 +161,34 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     }
   }
 
+  /** 面板重建或切应用回来后递增序号，让 FloatingCandidate 重新同步显隐与尺寸 */
+  private notifyFloatingRevive(): void {
+    const seq = (AppStorage.get<number>('flypy_floating_seq') ?? 0) + 1;
+    AppStorage.setOrCreate<number>('flypy_floating_seq', seq);
+  }
+
+  /** 浮动态下主键盘面板减去顶栏高度：固定候选窗彻底消失且按键尺寸/位置保持不变 */
+  private applyKeyboardHeight(floating: boolean): void {
+    const panel = this.panel;
+    if (panel === undefined || this.keyboardFullHeight <= 0) {
+      return;
+    }
+    try {
+      const disp = display.getDefaultDisplaySync();
+      const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
+      const h = floating
+        ? Math.max(0, this.keyboardFullHeight - Math.round(44 * density))
+        : this.keyboardFullHeight;
+      panel.resize(disp.width, h)
+        .then((): void => { console.info(`[FlyPY] keyboard panel height=${h} floating=${floating}`); })
+        .catch((err: Object): void => {
+          console.error(`[FlyPY] keyboard panel resize failed: ${JSON.stringify(err)}`);
+        });
+    } catch (err) {
+      console.error(`[FlyPY] applyKeyboardHeight threw: ${JSON.stringify(err)}`);
+    }
+  }
+
   /** 将候选浮窗移动到光标附近并收敛在屏幕内；无光标坐标时回退屏幕上方安全位。 */
   private moveFloatingPanel(): void {
     const panel = this.floatingPanel;
@@ -163,21 +198,21 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     try {
       const disp = display.getDefaultDisplaySync();
       const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
-      const winH = Math.round(56 * density);
-      const winW = Math.round(disp.width * 0.9);
+      const cands = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
+      const m: FloatingWindowMetrics = floatingWindowMetrics(density, cands === undefined ? 0 : cands.length);
       let x = Math.round(disp.width * 0.05);
       let y = Math.round(disp.height * 0.3);
       if (this.hasCursor) {
-        x = Math.max(0, Math.min(this.cursorX - Math.round(winW / 2), disp.width - winW));
-        const above = this.cursorY - winH - Math.round(8 * density);
+        x = Math.max(0, Math.min(this.cursorX - Math.round(m.w / 2), disp.width - m.w));
+        const above = this.cursorY - m.h - Math.round(8 * density);
         const below = this.cursorY + this.cursorH + Math.round(8 * density);
         y = deviceInfo.deviceType === 'phone'
-          ? (above >= 0 ? above : Math.min(disp.height - winH, below))
-          : Math.min(disp.height - winH, below);
+          ? (above >= 0 ? above : Math.min(disp.height - m.h, below))
+          : Math.min(disp.height - m.h, below);
       }
-      panel.resize(winW, winH)
+      panel.resize(m.w, m.h)
         .then((): Promise<void> => panel.moveTo(Math.round(x), Math.round(y)))
-        .then((): void => { console.info(`[FlyPY] floating moveTo ${Math.round(x)},${Math.round(y)}`); })
+        .then((): void => { console.info(`[FlyPY] floating moveTo ${Math.round(x)},${Math.round(y)} size=${m.w}x${m.h}`); })
         .catch((err: Object): void => {
           console.error(`[FlyPY] floating reposition failed: ${JSON.stringify(err)}`);
         });
@@ -213,6 +248,9 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
       await created.resize(disp.width, keyHeight);
       await created.setUiContent('pages/KeyboardPanel');
       this.panel = created;
+      this.keyboardFullHeight = keyHeight;
+      this.keyboardWidth = disp.width;
+      this.applyKeyboardHeight(AppStorage.get<boolean>('flypy_floating') === true);
       console.warn('[FlyPY] createPanel ready');
     } catch (err) {
       console.error(`[FlyPY] createPanel failed: ${JSON.stringify(err)}`);
@@ -287,16 +325,24 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
       console.warn('[FlyPY] onInputStart floating panel missing, rebuild');
       this.createFloatingCandidatePanel();
     }
+    this.notifyFloatingRevive();
+    this.applyKeyboardHeight(AppStorage.get<boolean>('flypy_floating') === true);
   };
 
   private readonly onInputStop = (): void => {
     WindCoreBridge.getInstance().unbindInputClient();
-    AppStorage.setOrCreate<boolean>('flypy_floating', false);
+    // 保留 flypy_floating 用户设定：切应用/切输入法回来后仍保持浮动候选窗形态
     if (this.floatingPanel !== undefined) {
       try {
-        this.floatingPanel.hide().catch((_err: Object): void => {});
+        if (this.imeAbility !== undefined) {
+          this.imeAbility.destroyPanel(this.floatingPanel);
+        }
       } catch (_err) {}
+      this.floatingPanel = undefined;
+      WindCoreBridge.setFloatingPanel(undefined);
+      this.notifyFloatingRevive();
     }
+    this.hasCursor = false;
     // 输入框失焦（含切应用）后回主键盘，避免数字层被粘住
     AppStorage.setOrCreate<boolean>('flypy_auto_num', false);
     this.resetKeyboardLayer('inputStop');
@@ -351,6 +397,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
         this.keyboardDelegate.off('editorAttributeChanged');
       } catch (_err) {}
     }
+    WindCoreBridge.setKeyboardHeightHook(undefined);
     WindCoreBridge.setFloatingPanel(undefined);
     WindCoreBridge.setKeyboardController(undefined);
     if (this.floatingPanel !== undefined && this.imeAbility !== undefined) {
