@@ -12,6 +12,6 @@
     { "name": "release", "arkOptions": { "obfuscation": { "ruleOptions": { "enable": false } } } }
   ],
   "targets": [
-    { "name": "default", "source": { "pages": ["pages/Index", "pages/KeyboardPanel"] } }
+    { "name": "default", "source": { "pages": ["pages/Index", "pages/KeyboardPanel", "pages/FloatingCandidate"] } }
   ]
 }
