@@ -1151,16 +1151,21 @@ struct KeyboardPanel {
       .fontWeight(FontWeight.Medium)
   }
 
+  /** @Builder 内不可声明局部变量，由辅助方法取功能键双态 */
+  private functionStateOfKey(key: KeyDef): FunctionState {
+    const tap = key.actions.tap;
+    return this.functionState(tap === undefined ? '' : tap.value);
+  }
+
   /** 功能键盘页单元格：透明底、符号在上文字在下；返回为红色带下划线文字 */
   @Builder
   private functionCell(key: KeyDef) {
-    const tap = key.actions.tap;
-    const st: FunctionState = this.functionState(tap === undefined ? '' : tap.value);
     Column() {
-      if (st.symbol.length > 0) {
-        Text(st.symbol)
-          .fontSize(st.symbol.length > 1 ? 18 : 20)
-          .fontColor(st.on ? '#008080' : this.paintColor(this.slotOfKey(key).fg))
+      if (this.functionStateOfKey(key).symbol.length > 0) {
+        Text(this.functionStateOfKey(key).symbol)
+          .fontSize(this.functionStateOfKey(key).symbol.length > 1 ? 18 : 20)
+          .fontColor(this.functionStateOfKey(key).on
+            ? '#008080' : this.paintColor(this.slotOfKey(key).fg))
           .fontFamily('HarmonyOS Sans')
           .fontWeight(FontWeight.Medium)
           .margin({ bottom: key.label.length > 0 ? 6 : 0 })
