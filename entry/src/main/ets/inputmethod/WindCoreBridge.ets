@@ -1077,7 +1077,7 @@ export class WindCoreBridge {
   }
 
   /** 删除光标所在整行（行首到行尾，不含换行）并缓存，供回车下滑恢复 */
-  private async deleteCurrentLine(): Promise<void> {
+  async deleteCurrentLine(): Promise<void> {
     const client = this.client;
     if (client === undefined) {
       return;

@@ -1185,9 +1185,9 @@ struct KeyboardPanel {
   @Builder
   private keyFace(key: KeyDef, state: PressedState) {
     Stack() {
-      if (this.effectiveKey(this.liveKey(key.id)).hint.length > 0) {
+      if (this.effectiveKey(this.liveKey(key)).hint.length > 0) {
         Column() {
-          this.hintRow(this.effectiveKey(this.liveKey(key.id)).hint, this.slotOfKey(key).hintFg,
+          this.hintRow(this.effectiveKey(this.liveKey(key)).hint, this.slotOfKey(key).hintFg,
             this.activeLayer === 'num' ? 14 : 8)
         }
         .width('100%')
@@ -1195,7 +1195,7 @@ struct KeyboardPanel {
         .justifyContent(FlexAlign.Start)
       }
       Column() {
-        this.foreground(this.keyFaceLabel(this.liveKey(key.id)), this.fgOfKey(key, state.pressedId), false)
+        this.foreground(this.keyFaceLabel(this.liveKey(key)), this.fgOfKey(key, state.pressedId), false)
       }
       .width('100%')
       .height('100%')
@@ -1414,7 +1414,7 @@ struct KeyboardPanel {
                 .objectFit(ImageFit.Contain)
             }
             Stack({ alignContent: Alignment.TopEnd }) {
-              Text(this.keyFaceLabel(this.liveKey(key.id)))
+              Text(this.keyFaceLabel(this.liveKey(key)))
                 .fontSize(11)
                 .fontColor(this.paintColor(this.slotOfKey(key).hintFg))
                 .margin({ top: 6, right: 12 })
