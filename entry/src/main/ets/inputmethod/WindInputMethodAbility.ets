@@ -1,6 +1,6 @@
 import Want from '@ohos.app.ability.Want';
 import { Configuration, ConfigurationConstant, EnvironmentCallback } from '@kit.AbilityKit';
-import { deviceInfo } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { InputMethodExtensionAbility, inputMethodEngine } from '@kit.IMEKit';
 import { Action, KeyEvent } from '@kit.InputKit';
 import { display } from '@kit.ArkUI';
@@ -15,6 +15,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   private panelRetryTimer: number = -1;
   private envCallbackId: number = -1;
 
+
   onCreate(want: Want): void {
     console.warn('[FlyPY] IME onCreate enter');
     const isPhone = deviceInfo.deviceType === 'phone';
@@ -23,8 +24,18 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     AppStorage.setOrCreate<boolean>('flypy_floating', false);
     AppStorage.setOrCreate<boolean>('flypy_embed_preedit', false);
     AppStorage.setOrCreate<boolean>('flypy_punct_swap', false);
+    AppStorage.setOrCreate<boolean>('flypy_sound_on', false);
+    AppStorage.setOrCreate<boolean>('flypy_vibrate_on', false);
+    AppStorage.setOrCreate<boolean>('flypy_pop_on', false);
+    AppStorage.setOrCreate<boolean>('flypy_s2t_on', false);
+    AppStorage.setOrCreate<boolean>('flypy_full_width', false);
+    AppStorage.setOrCreate<boolean>('flypy_chinese_punct', true);
+    AppStorage.setOrCreate<boolean>('flypy_split_on', false);
+    AppStorage.setOrCreate<boolean>('flypy_dual_lookup_on', false);
+    AppStorage.setOrCreate<string>('flypy_func_level', 'beginner');
     AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
     AppStorage.setOrCreate<string>('flypy_cursor', '');
+    AppStorage.setOrCreate<boolean>('flypy_auto_num', false);
     console.warn(`[FlyPY] isPhone=${isPhone}`);
     this.applyColorMode(this.context.config.colorMode);
     try {
@@ -48,6 +59,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     this.imeAbility.on('inputStop', this.onInputStop);
     this.keyboardDelegate.on('keyEvent', this.onKeyEvent);
     this.keyboardDelegate.on('cursorContextChange', this.onCursorContextChange);
+    this.keyboardDelegate.on('editorAttributeChanged', this.onEditorAttributeChanged);
     this.createKeyboardPanel();
     // 系统限制单个 IME 只能创建一个 SOFT_KEYBOARD 面板，FLAG_CANDIDATE 无法与主键盘共存（报 code=1），
     // 因此不再尝试创建独立候选词面板；候选栏由 KeyboardPanel 顶栏统一承载。
@@ -123,11 +135,39 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     }
   }
 
+  /** 数字/电话/数字密码/小数/验证码编辑框自动切现有 num 数字层 */
+  private applyEditorPattern(pattern: number): void {
+    const needNum: boolean =
+      pattern === inputMethodEngine.PATTERN_NUMBER ||
+      pattern === inputMethodEngine.PATTERN_PHONE ||
+      pattern === inputMethodEngine.PATTERN_PASSWORD_NUMBER ||
+      pattern === inputMethodEngine.PATTERN_NUMBER_DECIMAL ||
+      pattern === inputMethodEngine.PATTERN_ONE_TIME_CODE;
+    AppStorage.setOrCreate<boolean>('flypy_auto_num', needNum);
+    console.warn(`[FlyPY] editorPattern=${pattern} autoNum=${needNum}`);
+  }
+
+  private readonly onEditorAttributeChanged = (attr: inputMethodEngine.EditorAttribute): void => {
+    this.applyEditorPattern(attr.inputPattern);
+  };
+
   private readonly onInputStart = (
     _controller: inputMethodEngine.KeyboardController,
     client: inputMethodEngine.InputClient
   ): void => {
     WindCoreBridge.getInstance().bindInputClient(client);
+    // 绑定时主动读一次编辑框属性，避免 editorAttributeChanged 早于 inputStart 触发而漏掉初始数字框
+    try {
+      client.getEditorAttribute((err: BusinessError, attr: inputMethodEngine.EditorAttribute): void => {
+        if (err) {
+          console.error(`[FlyPY] getEditorAttribute failed: ${JSON.stringify(err)}`);
+          return;
+        }
+        this.applyEditorPattern(attr.inputPattern);
+      });
+    } catch (err) {
+      console.error(`[FlyPY] getEditorAttribute threw: ${JSON.stringify(err)}`);
+    }
     if (this.panel === undefined) {
       console.warn('[FlyPY] onInputStart panel missing, rebuild');
       this.createKeyboardPanel();
@@ -137,6 +177,8 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   private readonly onInputStop = (): void => {
     WindCoreBridge.getInstance().unbindInputClient();
     AppStorage.setOrCreate<boolean>('flypy_floating', false);
+    // 输入框失焦（含切应用）后回主键盘，避免数字层被粘住
+    AppStorage.setOrCreate<boolean>('flypy_auto_num', false);
   };
 
   /** 物理键盘：字符/空格/退格/回车喂给核心，其余交还系统。 */
@@ -181,6 +223,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     if (this.keyboardDelegate !== undefined) {
       try {
         this.keyboardDelegate.off('cursorContextChange');
+        this.keyboardDelegate.off('editorAttributeChanged');
       } catch (_err) {}
     }
     WindCoreBridge.setFloatingPanel(undefined);

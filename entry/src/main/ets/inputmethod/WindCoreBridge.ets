@@ -76,7 +76,7 @@ const VT_CONFIG_ACTIONS: Record<string, Record<string, string[]>> = {
     "[浮标]": ["ui.status.enabled=true"],
     "[不显]": ["ui.status.enabled=false"],
   },
-  'ohx': {
+  'omd': {
     "[显示候选]": ["ui.candidate.hide_window=false"],
     "[盲打]": ["ui.candidate.hide_window=true"],
   },
@@ -121,13 +121,17 @@ function vtConfigActions(code: string, text: string): string[] {
 }
 
 /**
- * 31_vt.dict.yaml 中 platform=harmonyos 的鸿蒙渠道动作（21 条 / 13 码）。
+ * 31_vt.dict.yaml 中 platform=harmonyos 的鸿蒙渠道动作（23 条 / 14 码）。
  * 由 gen_harmony_vt.py 从 vt 定义自动生成，与词库严格一一对应。
  */
 const VT_HARMONY_ACTIONS: Record<string, Record<string, string[]>> = {
   'oej': {
     "+<二简次选>": ["SchemaDictSet:ej=on"],
     "[关闭]": ["SchemaDictSet:ej=off"],
+  },
+  'ohx': {
+    "[固定候选]": ["FloatingCandidate:false"],
+    "[浮动候选]": ["FloatingCandidate:true"],
   },
   'oif': {
     "[拆分练习]": ["OpenUrl:https://flypy.cc/if"],
@@ -475,7 +479,11 @@ export class WindCoreBridge {
       } else if (env.type === 'status') {
         const status = env.data as InputStatus;
         AppStorage.setOrCreate<boolean>('flypy_chinese', status.chinese_mode);
-        console.info(`[FlyPY] status: icon=${status.icon_label} zh=${status.chinese_mode}`);
+        AppStorage.setOrCreate<boolean>('flypy_s2t_on', status.s2t_enabled);
+        AppStorage.setOrCreate<boolean>('flypy_full_width', status.full_width);
+        AppStorage.setOrCreate<boolean>('flypy_chinese_punct', status.chinese_punct);
+        console.info(`[FlyPY] status: icon=${status.icon_label} zh=${status.chinese_mode} ` +
+          `s2t=${status.s2t_enabled} full=${status.full_width} punct=${status.chinese_punct}`);
       } else if (env.type === 'toast') {
         const toast = env.data as ToastData;
         console.info(`[FlyPY] toast: ${toast.text}`);
@@ -663,6 +671,12 @@ export class WindCoreBridge {
           } else if (act.startsWith('EmbedPreedit:')) {
             AppStorage.setOrCreate<boolean>('flypy_embed_preedit', act === 'EmbedPreedit:true');
             this.clearPreview();
+          } else if (act.startsWith('FloatingCandidate:')) {
+            const floating: boolean = act === 'FloatingCandidate:true';
+            AppStorage.setOrCreate<boolean>('flypy_floating', floating);
+            if (floating) {
+              AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
+            }
           } else if (act === 'ReloadAsync') {
             needReload = true;
           } else {

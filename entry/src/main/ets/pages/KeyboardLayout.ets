@@ -46,6 +46,8 @@ export type GestureKind =
   | 'toggleChinese'
   /** 便捷功能引导入口占位（金额计算/日期等后续接） */
   | 'convenience'
+  /** 功能键盘页 4×4 菜单项，value=功能名 */
+  | 'func'
   /** 打开自有剪贴板历史面板 */
   | 'clipboard'
   | 'none';
@@ -445,11 +447,37 @@ const SPECIAL_ROWS: string[][] = [
   ['⌒', '☩', 'ϟ', '✧', '↶', '↷', '◑'],
   ['♪', '♫', '♬', '❅', '✓', '✗', '回删']
 ];
-const FUNCTION_ROWS: string[][] = [
-  ['音效', '简繁', '键盘', '返回'],
-  ['震动', '全半', '皮肤', '初学'],
-  ['动画', '中英', '键候', '常规'],
-  ['设置', '目录', '候选', '熟手']
+/** 功能键盘页 4×4：符号在上、文字在下；symbol 填默认态，运行时按功能状态动态替换 */
+interface FunctionDef {
+  label: string;
+  symbol: string;
+  action: string;
+}
+const FUNCTION_ROWS: FunctionDef[][] = [
+  [
+    { label: '音效', symbol: '❄', action: 'sound' },
+    { label: '简繁', symbol: '·汉·', action: 's2t' },
+    { label: '键盘', symbol: '日', action: 'keyboard' },
+    { label: '', symbol: '↗', action: 'back' }
+  ],
+  [
+    { label: '震动', symbol: '#', action: 'vibrate' },
+    { label: '全半', symbol: '◐', action: 'width' },
+    { label: '皮肤', symbol: '▣', action: 'skin' },
+    { label: '初学', symbol: '❄', action: 'beginner' }
+  ],
+  [
+    { label: '动画', symbol: '●', action: 'animation' },
+    { label: '中英', symbol: '，。', action: 'chinese' },
+    { label: '切分', symbol: '❄', action: 'split' },
+    { label: '常规', symbol: '❄', action: 'normal' }
+  ],
+  [
+    { label: '设置', symbol: '⚙', action: 'settings' },
+    { label: '候选', symbol: '□', action: 'candidate' },
+    { label: '暗库', symbol: '◇', action: 'darkLib' },
+    { label: '熟手', symbol: '❄', action: 'expert' }
+  ]
 ];
 
 function buildSymbolRows(defs: string[][], prefix: string, pairs: string[]): RowDef[] {
@@ -516,15 +544,15 @@ function buildFunctionRows(): RowDef[] {
   for (let r = 0; r < FUNCTION_ROWS.length; r++) {
     const keys: KeyDef[] = [];
     for (let c = 0; c < FUNCTION_ROWS[r].length; c++) {
-      const label = FUNCTION_ROWS[r][c];
-      const isBack = label === '返回';
+      const def = FUNCTION_ROWS[r][c];
+      const isBack = def.action === 'back';
       keys.push({
         id: 'func_' + r + '_' + c,
         slot: isBack ? 'function' : 'symbol',
         weight: 25,
-        label: label,
-        hint: '',
-        actions: { tap: act(isBack ? 'layer' : 'none', isBack ? 'letter' : label, 0) }
+        label: def.label,
+        hint: def.symbol,
+        actions: { tap: act('func', def.action, 0) }
       });
     }
     out.push({ leadWeight: 0, tailWeight: 0, keys: keys });
