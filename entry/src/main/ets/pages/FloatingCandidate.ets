@@ -57,7 +57,8 @@ struct FloatingCandidate {
   private metrics(): FloatingWindowMetrics {
     const disp = display.getDefaultDisplaySync();
     const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
-    return floatingWindowMetrics(density, this.candidates.length);
+    return floatingWindowMetrics(density, this.candidates, this.frame.preedit,
+      this.embed, this.convenienceGuide);
   }
 
   /** 按光标坐标定位：手机优先光标上方，上方空间不足放下方；平板放光标下方。 */
@@ -204,7 +205,8 @@ struct FloatingCandidate {
             this.candidateItem(item, idx)
           }
           .width('100%')
-          .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .margin({ bottom: 4 })
         }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
       } else {
         Row() {
@@ -218,6 +220,7 @@ struct FloatingCandidate {
               }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
             }
           }
+          .space(14)
           .layoutWeight(1)
           .justifyContent(FlexAlign.Start)
         }

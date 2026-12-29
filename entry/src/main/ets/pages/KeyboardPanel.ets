@@ -101,6 +101,8 @@ struct KeyboardPanel {
   @StorageProp('flypy_dark') @Watch('onDarkChange') dark: boolean = false;
   @StorageProp('flypy_is_phone') isPhone: boolean = false;
   @StorageProp('flypy_floating') floating: boolean = false;
+  /** 功能态（含浮动态）恢复完成前不渲染顶栏，避免先按固定态露出图标栏再闪切浮动态 */
+  @StorageProp('flypy_func_ready') funcReady: boolean = false;
   @StorageProp('flypy_auto_num') @Watch('onAutoNumChange') autoNum: boolean = false;
   @StorageProp('flypy_auto_num_seq') @Watch('onAutoNumSeq') autoNumSeq: number = 0;
   @StorageProp('flypy_reset_layer') @Watch('onResetLayer') resetLayerSeq: number = 0;
@@ -848,7 +850,10 @@ struct KeyboardPanel {
 
   private applyDictPreset(bridge: WindCoreBridge, level: string, cmd: string): void {
     console.info(`[FlyPY] func ${level} -> ${bridge.runCommandResult(cmd)}`);
-    bridge.scheduleReloadConfig();
+    // SchemaDictSet 核心已热插拔，免重载；其余写盘类动作保留延迟异步重载
+    if (!cmd.startsWith('SchemaDictSet:')) {
+      bridge.scheduleReloadConfig();
+    }
     AppStorage.setOrCreate<string>('flypy_func_level', level);
     bridge.saveFunctionState('flypy_func_level', level);
   }
@@ -1531,8 +1536,10 @@ struct KeyboardPanel {
               this.fgOfKey($$.key, $$.pressedId, $$.pal))
           } else if ($$.layer === 'num' && $$.key.id === 'num_dy') {
             this.keyIcon(iconOf(this.icons, 'dy'), $$.key.label)
-          } else if ($$.key.label === '返回' &&
-            $$.key.slot === 'function') {
+          } else if (this.isFunctionBackKey($$.key) ||
+            ($$.key.label === '返回' && $$.key.slot === 'function')) {
+            // 功能页返回键 label 为空、返回图标存于 hint('↗')，必须按 tap.value==='back'
+            // 识别后走 keyIcon 32vp 居中箭头，否则会落到 keyFace 把 hint 当成右上角 8vp 上标
             this.keyIcon(iconOf(this.icons, 'back'), '返回')
           } else if ($$.key.label === '回删' ||
             $$.key.slot === 'backspace') {
@@ -2244,7 +2251,8 @@ struct KeyboardPanel {
     Column() {
       // 浮动候选窗态彻底隐藏固定候选窗（主面板同步减去 topHeight，按键尺寸与位置不变）；
       // 直通候选临时露出顶栏以点回固定；候选展开态隐藏顶栏，整块面板交给展开候选/键盘区
-      if (!this.expanded && (!this.floating || this.isDirectCommandCandidates())) {
+      if (this.funcReady && !this.expanded &&
+        (!this.floating || this.isDirectCommandCandidates())) {
         this.topBar()
       }
       this.keyArea()

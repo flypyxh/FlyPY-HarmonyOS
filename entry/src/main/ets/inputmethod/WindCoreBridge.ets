@@ -40,12 +40,70 @@ export interface FloatingWindowMetrics {
   vertical: boolean;
 }
 
-/** 浮动候选窗尺寸：横排仅两候选宽；超过两个改竖排、单行高度压缩 */
-export function floatingWindowMetrics(density: number, candCount: number): FloatingWindowMetrics {
-  const vertical: boolean = candCount > 2;
-  const w: number = Math.round((vertical ? 176 : 196) * density);
-  const lines: number = Math.min(candCount, 5);
-  const h: number = Math.round((vertical ? 34 + lines * 30 : 38) * density);
+/** 估算文本在给定字号下的 vp 宽度：ASCII 按窄字符，全角/中文按等宽 */
+function estimateTextVp(text: string, fontSize: number): number {
+  let w: number = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code: number = text.charCodeAt(i);
+    if (code < 128) {
+      w += (code >= 65 && code <= 90) ? fontSize * 0.70 : fontSize * 0.56;
+    } else if (code > 0xFFFF) {
+      w += fontSize * 1.1;
+    } else {
+      w += fontSize;
+    }
+  }
+  return w;
+}
+
+/** 单条候选在浮窗中的横向占位 vp：序号 + 词条 + 注释 */
+function estimateItemVp(item: FlypyCandidateItem): number {
+  const seq: number = estimateTextVp((item.index + 1).toString(), 11) + 3;
+  const body: number = estimateTextVp(item.text, 16);
+  const comment: number = item.comment.length > 0 ? estimateTextVp(item.comment, 11) + 3 : 0;
+  return seq + body + comment;
+}
+
+/** 浮动候选窗尺寸：宽度随候选实际内容伸缩；横排两候选留 14vp 间距，超过两个改竖排 */
+export function floatingWindowMetrics(
+  density: number,
+  candidates: FlypyCandidateItem[],
+  preedit: string = '',
+  embed: boolean = false,
+  guide: boolean = false
+): FloatingWindowMetrics {
+  const count: number = candidates.length;
+  const vertical: boolean = count > 2;
+  const gapVp: number = 14;
+  const padVp: number = 16;
+  const shown: FlypyCandidateItem[] = candidates.slice(0, vertical ? 5 : 2);
+  const preeditVp: number = (!embed && (preedit.length > 0 || guide))
+    ? estimateTextVp((guide ? "'" : '') + preedit, 13) + 14 : 0;
+  let contentVp: number = 0;
+  if (vertical) {
+    let maxItem: number = 0;
+    for (let i = 0; i < shown.length; i++) {
+      maxItem = Math.max(maxItem, estimateItemVp(shown[i]));
+    }
+    contentVp = Math.max(maxItem, preeditVp);
+  } else {
+    let sum: number = 0;
+    for (let i = 0; i < shown.length; i++) {
+      sum += estimateItemVp(shown[i]);
+    }
+    if (shown.length > 1) {
+      sum += gapVp * (shown.length - 1);
+    }
+    if (guide && count === 0) {
+      sum = Math.max(sum, estimateTextVp('1=', 16) + 10);
+    }
+    contentVp = sum + preeditVp + (preeditVp > 0 ? 6 : 0);
+  }
+  const w: number = Math.round(Math.max(96, Math.min(280, contentVp + padVp)) * density);
+  const lines: number = Math.min(count, 5);
+  const h: number = Math.round((vertical
+    ? (preeditVp > 0 ? 24 : 6) + lines * 32 + 6
+    : 38) * density);
   return { w: w, h: h, vertical: vertical };
 }
 
@@ -274,6 +332,20 @@ export class WindCoreBridge {
   private clipItems: string[] = [];
   /** 功能页开关状态的本地持久化，进程重建后恢复图标，防止与磁盘配置不一致 */
   private funcPrefs?: preferences.Preferences;
+  private funcStateInited: boolean = false;
+  private funcStatePromise?: Promise<void>;
+
+  /** 尽早恢复功能态（不等待核心创建），让键盘面板首帧就拿到正确的浮动态/图标态 */
+  restoreFuncStateEarly(context: Context): Promise<void> {
+    if (this.funcStatePromise === undefined) {
+      this.funcStatePromise = this.initFuncState(context);
+    }
+    return this.funcStatePromise;
+  }
+
+  waitFuncState(): Promise<void> {
+    return this.funcStatePromise === undefined ? Promise.resolve() : this.funcStatePromise;
+  }
 
   static getInstance(): WindCoreBridge {
     return WindCoreBridge.INSTANCE;
@@ -774,7 +846,11 @@ export class WindCoreBridge {
           AppStorage.setOrCreate<boolean>('flypy_split_on', on);
           this.saveFunctionState('flypy_split_on', on);
         }
-        needReload = true;
+        // SchemaDictSet 已在核心侧 live 翻转扩展层（set_dict_enabled_live），
+        // 无需 ConfigReloadAsync；其余写盘类动作仍需重载刷新引擎/ConfigBundle。
+        if (!act.startsWith('SchemaDictSet:')) {
+          needReload = true;
+        }
       }
     }
     this.clearCode(preeditLength);
@@ -1229,6 +1305,10 @@ export class WindCoreBridge {
 
   /** 进程启动时恢复功能页开关展示状态（不写核心配置，核心真值以磁盘为准） */
   private async initFuncState(context: Context): Promise<void> {
+    if (this.funcStateInited) {
+      return;
+    }
+    this.funcStateInited = true;
     try {
       this.funcPrefs = await preferences.getPreferences(context, { name: FUNC_STORE_NAME });
       const raw = await this.funcPrefs.get(FUNC_STATE_KEY, '{}') as string;
@@ -1251,6 +1331,9 @@ export class WindCoreBridge {
       console.info(`[FlyPY] func state restored: ${raw}`);
     } catch (err) {
       console.error(`[FlyPY] initFuncState failed: ${JSON.stringify(err)}`);
+    } finally {
+      // 无论恢复成功与否都放行键盘面板首帧，避免 waitFuncState 永久挂起
+      AppStorage.setOrCreate<boolean>('flypy_func_ready', true);
     }
   }
 
