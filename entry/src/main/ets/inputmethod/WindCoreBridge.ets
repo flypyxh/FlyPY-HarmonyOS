@@ -6,7 +6,7 @@ import nativeBridge, {
   InputStatus,
   EditOp
 } from 'libwind_harmony_napi.so';
-import { inputMethodEngine, InputMethodExtensionContext } from '@kit.IMEKit';
+import { inputMethod, inputMethodEngine, InputMethodExtensionContext } from '@kit.IMEKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Context, Want } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -16,6 +16,8 @@ import { preferences } from '@kit.ArkData';
 const CLIP_STORE_NAME: string = 'flypy_clipboard';
 const CLIP_STORE_KEY: string = 'clipboard_items';
 const CLIP_MAX_ITEMS: number = 20;
+const FUNC_STORE_NAME: string = 'flypy_function_state';
+const FUNC_STATE_KEY: string = 'switches';
 
 export interface FlypyFrame {
   preedit: string;
@@ -207,6 +209,7 @@ function vtHarmonyActionsUniqueByText(text: string): string[] {
 export class WindCoreBridge {
   private static readonly INSTANCE: WindCoreBridge = new WindCoreBridge();
   private static floatingPanel?: inputMethodEngine.Panel;
+  private static keyboardController?: inputMethodEngine.KeyboardController;
 
   static setFloatingPanel(panel: inputMethodEngine.Panel | undefined): void {
     WindCoreBridge.floatingPanel = panel;
@@ -215,12 +218,27 @@ export class WindCoreBridge {
   static getFloatingPanel(): inputMethodEngine.Panel | undefined {
     return WindCoreBridge.floatingPanel;
   }
+
+  static setKeyboardController(controller: inputMethodEngine.KeyboardController | undefined): void {
+    WindCoreBridge.keyboardController = controller;
+  }
+
+  /** 输入法侧隐藏软键盘：优先 onInputStart 给的 KeyboardController.hide()，兜底普通侧 hideSoftKeyboard */
+  static hideKeyboard(): Promise<void> {
+    const controller = WindCoreBridge.keyboardController;
+    if (controller !== undefined) {
+      return controller.hide().catch((): Promise<void> =>
+        inputMethod.getController().hideSoftKeyboard());
+    }
+    return inputMethod.getController().hideSoftKeyboard();
+  }
   private core?: HarmonyCore;
   private appContext?: InputMethodExtensionContext;
   private client?: inputMethodEngine.InputClient;
   private pendingClient?: inputMethodEngine.InputClient;
   private initializing: boolean = false;
   private previewActive: boolean = false;
+  private reloadTimer: number = -1;
   /** 手势/反馈用：最近一次上屏文本与被删文本缓冲 */
   private lastCommit: string = '';
   private deletedText: string = '';
@@ -228,6 +246,8 @@ export class WindCoreBridge {
   /** 自有剪贴板历史（preferences 本地持久化，无受限权限） */
   private clipPrefs?: preferences.Preferences;
   private clipItems: string[] = [];
+  /** 功能页开关状态的本地持久化，进程重建后恢复图标，防止与磁盘配置不一致 */
+  private funcPrefs?: preferences.Preferences;
 
   static getInstance(): WindCoreBridge {
     return WindCoreBridge.INSTANCE;
@@ -270,6 +290,7 @@ export class WindCoreBridge {
       this.initializing = false;
       if (context !== undefined) {
         this.initClipboard(context);
+        this.initFuncState(context);
       }
       if (this.pendingClient !== undefined) {
         const pending = this.pendingClient;
@@ -652,6 +673,13 @@ export class WindCoreBridge {
       if (actions.length > 0) {
         for (let i = 0; i < actions.length; i++) {
           this.runCommandResult('ConfigSet:' + actions[i]);
+          if (actions[i] === 'input.dual_lookup.enable=true') {
+            AppStorage.setOrCreate<boolean>('flypy_dual_lookup_on', true);
+            this.saveFunctionState('flypy_dual_lookup_on', true);
+          } else if (actions[i] === 'input.dual_lookup.enable=false') {
+            AppStorage.setOrCreate<boolean>('flypy_dual_lookup_on', false);
+            this.saveFunctionState('flypy_dual_lookup_on', false);
+          }
         }
         this.clearCode(frame.preedit.length);
         this.runCommandResult('ConfigReloadAsync');
@@ -701,6 +729,41 @@ export class WindCoreBridge {
       return;
     }
     nativeBridge.runCommand(this.core, cmd);
+  }
+
+  /** 功能页连续写盘后合并为 1 次延迟异步重载，避免多次全量重建把 IME 进程压垮 */
+  scheduleReloadConfig(): void {
+    if (this.core === undefined) {
+      return;
+    }
+    if (this.reloadTimer >= 0) {
+      clearTimeout(this.reloadTimer);
+    }
+    this.reloadTimer = setTimeout((): void => {
+      this.reloadTimer = -1;
+      console.info(`[FlyPY] delayed reload -> ${this.runCommandResult('ConfigReloadAsync')}`);
+    }, 1500);
+  }
+
+  /** 候选展开页按偏移翻页读取；返回的 index 为全局候选序号，可直接用于 selectCandidate */
+  loadCandidatesAt(offset: number, count: number): FlypyCandidateItem[] {
+    if (this.core === undefined || offset < 0 || count <= 0) {
+      return [];
+    }
+    try {
+      const win: CandidateWindow =
+        JSON.parse(nativeBridge.candidates(this.core, offset, count)) as CandidateWindow;
+      const items: FlypyCandidateItem[] = [];
+      for (let i = 0; i < win.items.length; i++) {
+        const comment: string = i < win.comments.length ? win.comments[i] : '';
+        items.push({ text: win.items[i], index: win.offset + i, comment: comment });
+      }
+      AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', items);
+      return items;
+    } catch (err) {
+      console.error(`[FlyPY] loadCandidatesAt failed: ${JSON.stringify(err)}`);
+      return [];
+    }
   }
 
   /** 双向中英切换：English 切英文，SelectSchema:0 重选中文方案归位。 */
@@ -1065,6 +1128,48 @@ export class WindCoreBridge {
 
   clipboardItems(): string[] {
     return this.clipItems.slice();
+  }
+
+  /** 进程启动时恢复功能页开关展示状态（不写核心配置，核心真值以磁盘为准） */
+  private async initFuncState(context: Context): Promise<void> {
+    try {
+      this.funcPrefs = await preferences.getPreferences(context, { name: FUNC_STORE_NAME });
+      const raw = await this.funcPrefs.get(FUNC_STATE_KEY, '{}') as string;
+      const st = JSON.parse(raw) as Record<string, boolean | string>;
+      const boolKeys: string[] = [
+        'flypy_s2t_on', 'flypy_full_width', 'flypy_chinese_punct',
+        'flypy_split_on', 'flypy_dual_lookup_on',
+        'flypy_sound_on', 'flypy_vibrate_on', 'flypy_pop_on'
+      ];
+      for (let i = 0; i < boolKeys.length; i++) {
+        const v = st[boolKeys[i]];
+        if (typeof v === 'boolean') {
+          AppStorage.setOrCreate<boolean>(boolKeys[i], v);
+        }
+      }
+      if (typeof st['flypy_func_level'] === 'string') {
+        AppStorage.setOrCreate<string>('flypy_func_level', st['flypy_func_level'] as string);
+      }
+      console.info(`[FlyPY] func state restored: ${raw}`);
+    } catch (err) {
+      console.error(`[FlyPY] initFuncState failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  async saveFunctionState(key: string, value: boolean | string): Promise<void> {
+    const prefs = this.funcPrefs;
+    if (prefs === undefined) {
+      return;
+    }
+    try {
+      const raw = await prefs.get(FUNC_STATE_KEY, '{}') as string;
+      const st = JSON.parse(raw) as Record<string, boolean | string>;
+      st[key] = value;
+      await prefs.put(FUNC_STATE_KEY, JSON.stringify(st));
+      await prefs.flush();
+    } catch (err) {
+      console.error(`[FlyPY] saveFunctionState failed: ${JSON.stringify(err)}`);
+    }
   }
 
   /** 新增条目：同内容去重并置顶，最多 20 条按时间淘汰。 */

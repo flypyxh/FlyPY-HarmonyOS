@@ -36,6 +36,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
     AppStorage.setOrCreate<string>('flypy_cursor', '');
     AppStorage.setOrCreate<boolean>('flypy_auto_num', false);
+    AppStorage.setOrCreate<number>('flypy_reset_layer', 0);
     console.warn(`[FlyPY] isPhone=${isPhone}`);
     this.applyColorMode(this.context.config.colorMode);
     try {
@@ -151,11 +152,20 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     this.applyEditorPattern(attr.inputPattern);
   };
 
+  /** 新输入框/切应用时递增复位序号，让键盘无条件回主键盘（覆盖功能页、符号页、数字层等所有辅层） */
+  private resetKeyboardLayer(reason: string): void {
+    const seq = (AppStorage.get<number>('flypy_reset_layer') ?? 0) + 1;
+    AppStorage.setOrCreate<number>('flypy_reset_layer', seq);
+    console.warn(`[FlyPY] resetKeyboardLayer reason=${reason} seq=${seq}`);
+  }
+
   private readonly onInputStart = (
-    _controller: inputMethodEngine.KeyboardController,
+    controller: inputMethodEngine.KeyboardController,
     client: inputMethodEngine.InputClient
   ): void => {
     WindCoreBridge.getInstance().bindInputClient(client);
+    WindCoreBridge.setKeyboardController(controller);
+    this.resetKeyboardLayer('inputStart');
     // 绑定时主动读一次编辑框属性，避免 editorAttributeChanged 早于 inputStart 触发而漏掉初始数字框
     try {
       client.getEditorAttribute((err: BusinessError, attr: inputMethodEngine.EditorAttribute): void => {
@@ -179,6 +189,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     AppStorage.setOrCreate<boolean>('flypy_floating', false);
     // 输入框失焦（含切应用）后回主键盘，避免数字层被粘住
     AppStorage.setOrCreate<boolean>('flypy_auto_num', false);
+    this.resetKeyboardLayer('inputStop');
   };
 
   /** 物理键盘：字符/空格/退格/回车喂给核心，其余交还系统。 */
@@ -227,6 +238,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
       } catch (_err) {}
     }
     WindCoreBridge.setFloatingPanel(undefined);
+    WindCoreBridge.setKeyboardController(undefined);
     if (this.floatingPanel !== undefined && this.imeAbility !== undefined) {
       this.imeAbility.destroyPanel(this.floatingPanel);
       this.floatingPanel = undefined;

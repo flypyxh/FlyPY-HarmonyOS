@@ -305,8 +305,8 @@ function buildLetterRows(zh: boolean): RowDef[] {
           hint: '=',
           actions: {
             tap: act('punct', ',', 2),
-            // 逗号上档 = 便捷功能引导；长按出等号
-            swipeUp: act('convenience', '', 0),
+            // 中文逗号上滑 = 便捷引导入口；英文逗号上滑出等号；长按出等号
+            swipeUp: zh ? act('convenience', '', 0) : act('rawChar', '=', 0),
             longPress: act('rawChar', '=', 0)
           }
         },
