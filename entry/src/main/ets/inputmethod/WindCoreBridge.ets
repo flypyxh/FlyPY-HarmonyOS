@@ -78,7 +78,7 @@ export function floatingWindowMetrics(
   const padVp: number = 16;
   const shown: FlypyCandidateItem[] = candidates.slice(0, vertical ? 5 : 2);
   const preeditVp: number = (!embed && (preedit.length > 0 || guide))
-    ? estimateTextVp((guide ? "'" : '') + preedit, 13) + 14 : 0;
+    ? estimateTextVp(preedit.length > 0 ? preedit : (guide ? "'" : ''), 13) + 14 : 0;
   let contentVp: number = 0;
   if (vertical) {
     let maxItem: number = 0;
@@ -622,7 +622,15 @@ export class WindCoreBridge {
         const curCands = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
         const emptyGuide: boolean = guide && curFrame !== undefined && curFrame.preedit.length === 0 &&
           curCands !== undefined && curCands.length === 0;
-        console.info(`[FlyPY] hide_candidates guide=${guide} keepGuide=${emptyGuide}`);
+        // 便捷引导中间编码（如 'aof 暂未出候选）时核心仍持有编码，不能把 UI 编码和引导态一起清掉，
+        // 否则后续打 e 接不上核心的 'aofe，打不出「鳌」；本帧只清候选列表。
+        const guideComposing: boolean = guide && curFrame !== undefined &&
+          curFrame.preedit.startsWith("'");
+        console.info(`[FlyPY] hide_candidates guide=${guide} keepGuide=${emptyGuide} guideComposing=${guideComposing}`);
+        if (guideComposing) {
+          AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+          return;
+        }
         if (!emptyGuide) {
           AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
           AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
@@ -1008,6 +1016,35 @@ export class WindCoreBridge {
     this.lastCommit = text;
     console.info(`[FlyPY] insertTextRaw text=${text}`);
     this.client.insertText(text);
+  }
+
+  /** 光标前一个字符的 UTF-16 码元；读不到返回 0。鸿蒙 getForward 为光标前文本 */
+  lastCharBeforeCursor(): number {
+    if (this.client === undefined) {
+      return 0;
+    }
+    try {
+      const before: string = this.client.getForwardSync(1);
+      if (before.length === 0) {
+        return 0;
+      }
+      return before.charCodeAt(before.length - 1);
+    } catch (_err) {
+      return 0;
+    }
+  }
+
+  /** 数字后半角句点直出（对齐桌面 smart_after_digit）；直出后同步核心光标前文，联想不断档 */
+  commitDigitDot(): void {
+    this.insertTextRaw('.');
+    if (this.core === undefined || this.client === undefined) {
+      return;
+    }
+    try {
+      nativeBridge.setPrecedingText(this.core, this.client.getForwardSync(64));
+    } catch (_err) {
+      // 同步查询不可用时保留核心已有前文
+    }
   }
 
   /** 智能标点 press2：删掉刚上屏的中文标点，替换为英文标点（清风 smart_method=delete_replace） */

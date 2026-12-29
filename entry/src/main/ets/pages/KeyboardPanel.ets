@@ -506,6 +506,11 @@ struct KeyboardPanel {
 
   private onChar(ch: string): void {
     const bridge = WindCoreBridge.getInstance();
+    // 数字键盘半角句点键在中文态同样要按 smart_after_digit 出 '.' 而非 '。'
+    if (ch === '.' && this.shouldDigitDot()) {
+      bridge.commitDigitDot();
+      return;
+    }
     // 中文态 shift 锁定大写：直接上屏大写字母，不送编码
     if (this.chineseMode && this.shiftLocked && /^[a-z]$/.test(ch)) {
       const upper = ch.toUpperCase();
@@ -528,8 +533,25 @@ struct KeyboardPanel {
     this.shiftOnce = false;
   }
 
+  /**
+   * 数字后中文句号直出英文句点：移动核心 dispatch_key 恒传 prev_char=0，
+   * 桌面 input.punct.smart_after_digit 在鸿蒙侧拿不到上下文，故由宿主按光标前字符判定。
+   */
+  private shouldDigitDot(): boolean {
+    if (!this.chineseMode || this.convenienceGuide ||
+      this.frame.preedit.length > 0 || this.candidates.length > 0) {
+      return false;
+    }
+    const prev = WindCoreBridge.getInstance().lastCharBeforeCursor();
+    return prev >= 0x30 && prev <= 0x39;
+  }
+
   /** 标点顶屏：送 ASCII 标点给 core，首选文字 + 标点一起上屏 */
   private onSymbol(text: string): void {
+    if (text === '.' && this.shouldDigitDot()) {
+      WindCoreBridge.getInstance().commitDigitDot();
+      return;
+    }
     const cp = text.codePointAt(0);
     if (cp !== undefined) {
       WindCoreBridge.getInstance().press(0, cp, 0, 0);
@@ -683,7 +705,13 @@ struct KeyboardPanel {
         }
         break;
       case 'rawChar':
-        if (isUpperSmart) {
+        // 便捷引导态（中文逗号上滑 / num_dy 单击）下，上档数字与 +-*/^.() 必须送核心
+        // quick_mix 参与编码，不能被当成固定上档字符直接上屏：
+        // 数字进日期/农历/金额大写/算式，+-*/^.() 进算式求值（与主键盘 q~p / s,d,h,k 上档一致）
+        if (this.convenienceGuide && /^[0-9+\-*/^.()]$/.test(action.value)) {
+          this.smartArm = undefined;
+          this.onChar(action.value);
+        } else if (isUpperSmart) {
           this.onUpperChar(action.value, key.id);
         } else {
           this.onRawChar(action.value);
@@ -696,8 +724,10 @@ struct KeyboardPanel {
         this.onLayerSymbol(action.value, true);
         break;
       case 'punct':
-        // 句号≥2候选选次选(index1)、逗号≥3候选选三选(index2)；不足走 core 标点顶屏
-        if (this.candidates.length > action.alt) {
+        // 便捷引导态下句号是小数点/日期分隔符，必须送核心 quick_mix 缓冲，
+        // 不能被「候选≥2选次选」截走；普通态仍按句号≥2选次选、逗号≥3选三选
+        if (!(this.convenienceGuide && action.value === '.') &&
+          this.candidates.length > action.alt) {
           this.pickCandidate(action.alt);
         } else {
           this.onSymbol(action.value);
@@ -711,8 +741,11 @@ struct KeyboardPanel {
         break;
       case 'code':
         if (action.value === 'space') {
-          // 空格首选也必须先试鸿蒙直通分发，否则核心执行词库 $CC 的 config.set("harmony.vt") 报错
-          if (this.candidates.length > 0 && this.tryDirectCandidate()) {
+          // 便捷引导态核心无候选时，UI 显示的唯一候选是占位的「1 =」；空格须与点击它一致，
+          // 直接清引导并上屏 '='（核心没有这条真候选，press(Space) 只会清空组合）
+          if (this.convenienceGuide && this.candidates.length === 0) {
+            this.commitEqualsRaw();
+          } else if (this.candidates.length > 0 && this.tryDirectCandidate()) {
             // 直通命令已消费编码并清码
           } else if (this.frame.preedit === '联想输入' && this.candidates.length > 0) {
             // 鸿蒙打包副本 [mobile.association] space_commits=false，核心在联想态不消费空格；
@@ -1548,8 +1581,21 @@ struct KeyboardPanel {
             this.keyIcon(iconOf(this.icons, 'hc'), '↵')
           } else if ($$.layer === 'letter' &&
             this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'shift') {
-            this.keyIcon(this.shiftIconOf(this.chineseMode, this.shiftLocked, this.shiftOnce),
-              this.shiftLabelOf(this.chineseMode, this.shiftLocked, this.shiftOnce))
+            // 内联绘制，绕开 keyIcon(icon,label) 多参数按值 Builder 的基本类型参数缓存：
+            // 直接依赖 chineseMode/shiftLocked/shiftOnce/candidates/frame 局部刷新四态图标
+            if (this.shiftIconOf(this.chineseMode, this.shiftLocked, this.shiftOnce).length > 0) {
+              Image(this.imageSrcOf(
+                this.shiftIconOf(this.chineseMode, this.shiftLocked, this.shiftOnce)))
+                .width(32)
+                .height(32)
+                .objectFit(ImageFit.Contain)
+            } else {
+              Text(this.shiftLabelOf(this.chineseMode, this.shiftLocked, this.shiftOnce))
+                .fontSize(15)
+                .fontColor(this.paintColor(this.palette.slots.letter.fg))
+                .fontFamily('HarmonyOS Sans')
+                .fontWeight(FontWeight.Medium)
+            }
           } else if ($$.layer === 'letter' &&
             this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'num') {
             this.foreground('ϟ12',
@@ -1662,8 +1708,9 @@ struct KeyboardPanel {
     Row() {
       if (this.frame.preedit.length > 0 || this.candidates.length > 0 || this.convenienceGuide) {
         if (!this.embed && (this.frame.preedit.length > 0 || this.convenienceGuide)) {
-          // 便捷引导态前缀单引号始终固定在编码区最前面，后续数字/字母紧随其后
-          Text(this.convenienceGuide ? "'" + this.frame.preedit : this.frame.preedit)
+          // 核心便捷引导态的 preedit 已自带单引号前缀，不再手工拼接（避免 ''a 双引号）；
+          // 仅核心尚无编码时由 UI 补一个 ' 作引导提示
+          Text(this.frame.preedit.length > 0 ? this.frame.preedit : (this.convenienceGuide ? "'" : ''))
             .fontSize(14)
             .fontColor(this.paintColor(this.palette.preeditFg))
             .margin({ left: 12, right: 6 })
@@ -1725,11 +1772,10 @@ struct KeyboardPanel {
           this.topBarItem({ item: HIDE_ITEM, cn: this.chineseMode, dark: this.dark })
         }
       } else {
-        // 顶栏 key 随中英/日夜态变化，确保「中」图标切到「EN」图标不被 Builder 参数缓存卡住
+        // 顶栏 key 恒定：中英图标/文字由 Builder 内直读组件状态局部刷新，避免整条顶栏重建闪烁
         ForEach(TOP_BAR_ITEMS, (item: TopBarItem) => {
           this.topBarItem({ item: item, cn: this.chineseMode, dark: this.dark })
-        }, (item: TopBarItem) => 'tb_' + this.palette.id + '_' + item.id + '_' +
-          this.dark.toString() + '_' + this.chineseMode.toString())
+        }, (item: TopBarItem) => 'tb_' + this.palette.id + '_' + item.id + '_' + this.dark.toString())
         Blank()
         this.topBarItem({ item: HIDE_ITEM, cn: this.chineseMode, dark: this.dark })
       }
@@ -1773,10 +1819,21 @@ struct KeyboardPanel {
   @Builder
   private topBarItem($$: TopBarState) {
     Row() {
+      // 内联绘制，绕开 iconOrText 多参数按值 Builder 缓存；中英图标直读组件状态局部刷新
       // 顶栏图片图标 24vp；☰ 为纯文字图标，字形重心偏上，下移 3vp 与图片视觉居中对齐
-      this.iconOrText(this.topBarIcon($$.item.id, this.chineseMode),
-        this.topBarLabel($$.item.id, $$.item.label, this.chineseMode, this.dark), 24,
-        $$.item.id === 'menu' ? 3 : 0)
+      if (this.topBarIcon($$.item.id, this.chineseMode).length > 0) {
+        Image(this.imageSrcOf(this.topBarIcon($$.item.id, this.chineseMode)))
+          .width(24)
+          .height(24)
+          .objectFit(ImageFit.Contain)
+      } else {
+        Text(this.topBarLabel($$.item.id, $$.item.label, this.chineseMode, this.dark))
+          .fontSize(18)
+          .fontColor(this.paintColor(this.palette.slots.letter.fg))
+          .fontFamily('HarmonyOS Sans')
+          .fontWeight(FontWeight.Medium)
+          .translate({ y: $$.item.id === 'menu' ? 3 : 0 })
+      }
     }
     .width($$.item.id === 'cn' ? 52 : 44)
     .height(this.layout.topHeight)
@@ -2046,8 +2103,7 @@ struct KeyboardPanel {
                 once: this.shiftOnce,
                 punct: this.punctSwap
               })
-            }, (key: KeyDef) => 'k_' + $$.layer + '_' + rowIdx.toString() + '_' + key.id +
-              '_' + this.chineseMode.toString() + '_' + this.punctSwap.toString())
+            }, (key: KeyDef) => 'k_' + $$.layer + '_' + rowIdx.toString() + '_' + key.id)
             if (row.tailWeight > 0) {
               Row().layoutWeight(row.tailWeight)
             }

@@ -174,7 +174,7 @@ struct FloatingCandidate {
   @Builder
   private preeditLine(): void {
     if (!this.embed && (this.frame.preedit.length > 0 || this.convenienceGuide)) {
-      Text(this.convenienceGuide ? "'" + this.frame.preedit : this.frame.preedit)
+      Text(this.frame.preedit.length > 0 ? this.frame.preedit : (this.convenienceGuide ? "'" : ''))
         .fontSize(13)
         .fontColor(this.paintColor(this.palette.preeditFg))
         .margin({ left: 8, right: 6 })
