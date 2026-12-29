@@ -34,6 +34,13 @@ interface FunctionState {
   symbol: string;
   on: boolean;
 }
+/** npTc 九宫格四角固定像素 */
+interface NinePatchSlice {
+  left: string;
+  right: string;
+  top: string;
+  bottom: string;
+}
 /** 与系统底栏切换输入法图标 / 小艺图标中心对齐（距边 128px ≈ 42.7vp，按钮宽 44vp → margin 21vp） */
 const EDGE_ALIGN_MARGIN: number = 21;
 
@@ -1119,7 +1126,7 @@ struct KeyboardPanel {
   }
 
   /** 从源图 npTc 九宫格块读出的四角固定像素；ArkUI 不自动读 npTc，需显式 resizable */
-  private ninePatchSliceOf(name: string): { left: string, right: string, top: string, bottom: string } {
+  private ninePatchSliceOf(name: string): NinePatchSlice {
     if (name.startsWith('kgb')) {
       return { left: '178px', right: '178px', top: '47px', bottom: '47px' };
     }
