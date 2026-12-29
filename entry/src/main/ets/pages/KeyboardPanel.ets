@@ -177,16 +177,14 @@ struct KeyboardPanel {
     // 标点互换由 $$ 按引用传 punct 状态驱动各层键面刷新，无需重建键区
   }
 
-  /** 切回中文时解除英文大写锁定/临时大写，避免中文态继续按大写方式输出 */
+  /** 中英切换均解除大写锁定/临时大写，保证切到英文键盘自动回到小写字母 */
   private onChineseModeChange(): void {
     this.clearPressed();
-    if (this.chineseMode) {
-      this.shiftLocked = false;
-      this.shiftOnce = false;
-      this.lastTapTime = 0;
-      this.lastTapId = '';
-      console.warn('[FlyPY] chinese mode reset shiftLocked/shiftOnce');
-    }
+    this.shiftLocked = false;
+    this.shiftOnce = false;
+    this.lastTapTime = 0;
+    this.lastTapId = '';
+    console.warn('[FlyPY] chinese mode reset shiftLocked/shiftOnce');
   }
 
   aboutToAppear(): void {
@@ -1346,20 +1344,64 @@ struct KeyboardPanel {
   /** 上标独立叠在右上，主标签统一底部对齐，保证同排字符底边在一条水平线上 */
   @Builder
   private keyFace($$: PressedState) {
+    const hintText: string = this.hintOf(this.effectiveKey($$.key, $$.layer, this.punctSwap),
+      this.chineseMode, $$.layer);
+    const hintPaint: PaintSpec = this.slotOfKey($$.key, $$.pal).hintFg;
+    const faceText: string = this.keyFaceLabelOf($$.key, this.chineseMode,
+      this.shiftLocked || this.shiftOnce, this.punctSwap);
+    const facePaint: PaintSpec = this.fgOfKey($$.key, $$.pressedId, $$.pal);
     Stack() {
-      if (this.hintOf(this.effectiveKey($$.key, $$.layer, this.punctSwap), this.chineseMode, $$.layer).length > 0) {
+      if (hintText.length > 0) {
         Column() {
-          this.hintRow(this.hintOf(this.effectiveKey($$.key, $$.layer, this.punctSwap), this.chineseMode, $$.layer),
-            this.slotOfKey($$.key, $$.pal).hintFg,
-            $$.layer === 'num' ? 14 : 8)
+          Row() {
+            // 内联绘制上标，绕开多参数按值 @Builder 缓存：切中英时上档符号随 chineseMode 局部刷新
+            if (hintPaint.image !== null) {
+              Image(this.imageSrcOf(hintPaint.image.name))
+                .width(24)
+                .height(24)
+                .objectFit(ImageFit.Contain)
+                .margin({
+                  top: hintPaint.image.offset.top,
+                  bottom: hintPaint.image.offset.bottom,
+                  left: hintPaint.image.offset.left,
+                  right: hintPaint.image.offset.right
+                })
+            } else {
+              Text(hintText)
+                .fontSize(this.faceFontSize(hintText, true))
+                .fontColor(this.paintColor(hintPaint))
+                .fontFamily('HarmonyOS Sans')
+                .fontWeight(FontWeight.Normal)
+            }
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.End)
+          .padding({ top: 7.5, right: $$.layer === 'num' ? 14 : 8 })
         }
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Start)
       }
       Column() {
-        this.foreground(this.keyFaceLabelOf($$.key, this.chineseMode, this.shiftLocked || this.shiftOnce, this.punctSwap),
-          this.fgOfKey($$.key, $$.pressedId, $$.pal), false)
+        // 内联绘制主键面，绕开多参数按值 @Builder 缓存：切英文自动变小写、英文 shift 大小写随状态刷新
+        if (facePaint.image !== null) {
+          Image(this.imageSrcOf(facePaint.image.name))
+            .width(32)
+            .height(32)
+            .objectFit(ImageFit.Contain)
+            .margin({
+              top: facePaint.image.offset.top,
+              bottom: facePaint.image.offset.bottom,
+              left: facePaint.image.offset.left,
+              right: facePaint.image.offset.right
+            })
+        } else {
+          Text(faceText)
+            .fontSize(this.faceFontSize(faceText, false))
+            .fontColor(this.paintColor(facePaint))
+            .fontFamily('HarmonyOS Sans')
+            .fontWeight(FontWeight.Medium)
+        }
       }
       .width('100%')
       .height('100%')

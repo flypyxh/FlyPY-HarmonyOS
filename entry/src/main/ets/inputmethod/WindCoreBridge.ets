@@ -688,6 +688,22 @@ export class WindCoreBridge {
         const op: EditOp = ops[i];
         this.applyOp(op);
       }
+      // 便捷引导态下核心一旦 Commit(kind=0，如计算结果/金额大写/日期上屏)，说明本轮编码已消费；
+      // 必须立即结束引导并清空帧与候选，否则随后 hide_candidates 会被 guideComposing 守卫误判为
+      // 「中间帧无候选」，留下 '1+2 编码与引导占位导致候选窗无法复原。
+      let committed: boolean = false;
+      for (let i = 0; i < ops.length; i++) {
+        if (ops[i].kind === 0 && ops[i].text.length > 0) {
+          committed = true;
+          break;
+        }
+      }
+      if (committed && AppStorage.get<boolean>('flypy_convenience_guide') === true) {
+        console.info('[FlyPY] convenience guide finished on commit');
+        AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
+        AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+        AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
+      }
       // 核心声明未消费且未给编辑指令（英文模式/未绑定键直通）：由宿主原样上屏。
       if (!result.consumed && ops.length === 0 && kind !== undefined) {
         this.applyPassthrough(kind, ch === undefined ? 0 : ch, shifted === undefined ? 0 : shifted);
