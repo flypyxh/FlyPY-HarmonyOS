@@ -30,8 +30,10 @@ const SLOT_COLS: number = 11;
 const SLOT_ROW_INDICES: number[] = [0, 1, 2, 3];
 const SLOT_COL_INDICES: number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const EMPTY_KEY_ID: string = '__slot_empty__';
+/** 空槽权重必须是极小正数而非 0：layoutWeight(0) 时内层 Stack().width('100%') 会撑成整行宽，
+ *  把同一 Row 内有权重的键位全部挤成 0 宽；0.01 对总权重 100 的影响 <0.1%，键宽与原布局逐像素一致 */
 const EMPTY_KEY: KeyDef = {
-  id: EMPTY_KEY_ID, slot: 'function', weight: 0, label: '', hint: '', actions: {}
+  id: EMPTY_KEY_ID, slot: 'function', weight: 0.01, label: '', hint: '', actions: {}
 };
 
 /** @Builder 单参数 $$ 按引用传递：固定槽位矩阵 + 原始状态变量，切层/中英/shift 局部刷新而不重建组件 */
@@ -1413,16 +1415,13 @@ struct KeyboardPanel {
     return tap !== undefined && tap.value === 'back';
   }
 
-  /** 功能键盘页单元格：透明底、符号在上文字在下；返回用数字键盘的前景箭头图标 */
+  /** 功能键盘页单元格：透明底、符号在上文字在下。
+   *  符号行与文字行各自固定高度（22 / 18vp），全部选项以文字行为底座落在同一水平线；
+   *  开关态切换只改符号字形与颜色，不影响底座位置；返回键另走 keyIcon 与符号键盘同尺寸。 */
   @Builder
   private functionCell(key: KeyDef) {
     Column() {
-      if (this.isFunctionBackKey(key)) {
-        Image(this.imageSrcOf(iconOf(this.icons, 'back')))
-          .width(18)
-          .height(18)
-          .objectFit(ImageFit.Contain)
-      } else {
+      Row() {
         if (this.functionStateOfKey(key).symbol.length > 0) {
           Text(this.functionStateOfKey(key).symbol)
             .fontSize(this.functionStateOfKey(key).symbol.length > 1 ? 12 : 14)
@@ -1430,8 +1429,13 @@ struct KeyboardPanel {
               ? '#008080' : this.paintColor(this.slotOfKey(key).fg))
             .fontFamily('HarmonyOS Sans')
             .fontWeight(FontWeight.Medium)
-            .margin({ bottom: key.label.length > 0 ? 6 : 0 })
         }
+      }
+      .width('100%')
+      .height(22)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      Row() {
         if (key.label.length > 0) {
           Text(key.label)
             .fontSize(13)
@@ -1440,11 +1444,16 @@ struct KeyboardPanel {
             .fontWeight(FontWeight.Medium)
         }
       }
+      .width('100%')
+      .height(18)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
     }
+    .width('100%')
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
-    // 每项（图标+文字）作为整体向格内收，使相邻项之间保持行/列间距；点击热区仍是整格
-    .padding({ top: 5, bottom: 5, left: 6, right: 6 })
+    // 每项（符号+文字）作为整体向格内收，使相邻项之间保持行/列间距；点击热区仍是整格
+    .padding({ top: 4, bottom: 4, left: 6, right: 6 })
   }
 
   @Builder
@@ -1514,7 +1523,9 @@ struct KeyboardPanel {
             if (this.activeLayer !== 'function') {
               this.paintLayer(this.bgOfKey(this.slotAt($$.slots, $$.idx), $$.pressedId, $$.pal))
             }
-            if (this.activeLayer === 'function') {
+            // 功能页返回键与符号键盘共用 keyIcon 32vp 箭头，其余 15 项走「符号+文字」底座对齐
+            if (this.activeLayer === 'function' &&
+              !this.isFunctionBackKey(this.slotAt($$.slots, $$.idx))) {
               this.functionCell(this.slotAt($$.slots, $$.idx))
             } else if (this.activeLayer === 'num' && this.candidates.length > 0 &&
               this.slotAt($$.slots, $$.idx).id === 'num_close') {
