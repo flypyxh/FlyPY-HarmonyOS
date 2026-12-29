@@ -70,12 +70,15 @@ interface SmartPunctArm {
 struct KeyboardPanel {
   @StorageLink('flypy_frame') frame: FlypyFrame = EMPTY_FRAME;
   @StorageLink('flypy_candidates') candidates: FlypyCandidateItem[] = [];
+  /** 便捷引导态：编码区前缀显示单引号，无核心候选时候选区显示 1.= */
+  @StorageLink('flypy_convenience_guide') convenienceGuide: boolean = false;
   @StorageLink('flypy_chinese') @Watch('onChineseModeChange') chineseMode: boolean = true;
   @StorageLink('flypy_clipboard_items') clipItems: string[] = [];
   @StorageProp('flypy_dark') @Watch('onDarkChange') dark: boolean = false;
   @StorageProp('flypy_is_phone') isPhone: boolean = false;
   @StorageProp('flypy_floating') floating: boolean = false;
   @StorageProp('flypy_auto_num') @Watch('onAutoNumChange') autoNum: boolean = false;
+  @StorageProp('flypy_auto_num_seq') @Watch('onAutoNumSeq') autoNumSeq: number = 0;
   @StorageProp('flypy_reset_layer') @Watch('onResetLayer') resetLayerSeq: number = 0;
   @StorageProp('flypy_embed_preedit') embed: boolean = false;
   @StorageProp('flypy_punct_swap') punctSwap: boolean = false;
@@ -179,16 +182,28 @@ struct KeyboardPanel {
     }
   }
 
-  /** 切应用/新输入框：无条件回主键盘，并关闭功能页选单与候选展开页 */
+  /** 每次读取到编辑框属性都按最新值同步一次层，覆盖同值写入与复位先后顺序 */
+  private onAutoNumSeq(): void {
+    const needNum: boolean = AppStorage.get<boolean>('flypy_auto_num') ?? false;
+    if (needNum && this.activeLayer !== 'num') {
+      this.switchLayer('num');
+    } else if (!needNum && this.activeLayer === 'num') {
+      this.switchLayer('letter');
+    }
+  }
+
+  /** 切应用/新输入框：关闭功能页选单与候选展开页，按当前编辑框属性复位到主键盘或数字层 */
   private onResetLayer(): void {
     this.funcMenu = '';
     if (this.expanded) {
       AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
     }
-    if (this.activeLayer !== 'letter') {
-      this.switchLayer('letter');
+    const needNum: boolean = AppStorage.get<boolean>('flypy_auto_num') ?? false;
+    const target: string = needNum ? 'num' : 'letter';
+    if (this.activeLayer !== target) {
+      this.switchLayer(target);
     }
-    console.warn(`[FlyPY] panel reset to letter layer seq=${this.resetLayerSeq}`);
+    console.warn(`[FlyPY] panel reset to ${target} layer seq=${this.resetLayerSeq} autoNum=${needNum}`);
   }
 
   aboutToDisappear(): void {
@@ -653,8 +668,10 @@ struct KeyboardPanel {
         }
         break;
       case 'convenience':
-        // 不建独立引导页：送单引号进入核心 quick_mix 便捷模式，候选窗直接出日期/农历/金额大写/算式
+        // 不建独立引导页：送单引号进入核心 quick_mix 便捷模式，编码区固定显示单引号前缀，
+        // 候选区无核心候选时显示 1.=，有核心候选则有什么出什么（日期/农历/金额大写/算式）
         bridge.press(0, 0x27, 0, 0);
+        AppStorage.setOrCreate<boolean>('flypy_convenience_guide', true);
         break;
       case 'func':
         this.runFunction(action.value);
@@ -886,6 +903,7 @@ struct KeyboardPanel {
     this.lastTapTime = 0;
     this.lastTapId = '';
     this.lastSwipeUpId = '';
+    AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
     this.feedback('=');
     bridge.clearCode(frame === undefined ? 1 : frame.preedit.length);
     bridge.insertTextRaw('=');
@@ -915,11 +933,11 @@ struct KeyboardPanel {
     // 数字键盘有候选时：行2末 = 首选上屏键，行1末 = 第二候选上屏键
     if (this.activeLayer === 'num' && this.candidates.length > 0) {
       if (key.id === 'num_dy') {
-        WindCoreBridge.getInstance().selectCandidate(0);
+        this.pickCandidate(0);
         return;
       }
       if (key.id === 'num_close') {
-        WindCoreBridge.getInstance().selectCandidate(1);
+        this.pickCandidate(1);
         return;
       }
     }
@@ -1167,9 +1185,9 @@ struct KeyboardPanel {
   @Builder
   private keyFace(key: KeyDef, state: PressedState) {
     Stack() {
-      if (state.hint.length > 0) {
+      if (this.effectiveKey(this.liveKey(key.id)).hint.length > 0) {
         Column() {
-          this.hintRow(state.hint, this.slotOfKey(key).hintFg,
+          this.hintRow(this.effectiveKey(this.liveKey(key.id)).hint, this.slotOfKey(key).hintFg,
             this.activeLayer === 'num' ? 14 : 8)
         }
         .width('100%')
@@ -1177,12 +1195,12 @@ struct KeyboardPanel {
         .justifyContent(FlexAlign.Start)
       }
       Column() {
-        this.foreground(state.face, this.fgOfKey(key, state.pressedId), false)
+        this.foreground(this.keyFaceLabel(this.liveKey(key.id)), this.fgOfKey(key, state.pressedId), false)
       }
       .width('100%')
       .height('100%')
       .justifyContent(FlexAlign.End)
-      .padding({ bottom: 12 })
+      .padding({ bottom: 16 })
     }
     .width('100%')
     .height('100%')
@@ -1278,7 +1296,7 @@ struct KeyboardPanel {
       } else {
         if (this.functionStateOfKey(key).symbol.length > 0) {
           Text(this.functionStateOfKey(key).symbol)
-            .fontSize(this.functionStateOfKey(key).symbol.length > 1 ? 16 : 18)
+            .fontSize(this.functionStateOfKey(key).symbol.length > 1 ? 14 : 16)
             .fontColor(this.functionStateOfKey(key).on
               ? '#008080' : this.paintColor(this.slotOfKey(key).fg))
             .fontFamily('HarmonyOS Sans')
@@ -1287,7 +1305,7 @@ struct KeyboardPanel {
         }
         if (key.label.length > 0) {
           Text(key.label)
-            .fontSize(15)
+            .fontSize(13)
             .fontColor(this.paintColor(this.slotOfKey(key).fg))
             .fontFamily('HarmonyOS Sans')
             .fontWeight(FontWeight.Medium)
@@ -1396,7 +1414,7 @@ struct KeyboardPanel {
                 .objectFit(ImageFit.Contain)
             }
             Stack({ alignContent: Alignment.TopEnd }) {
-              Text(pressedState.face)
+              Text(this.keyFaceLabel(this.liveKey(key.id)))
                 .fontSize(11)
                 .fontColor(this.paintColor(this.slotOfKey(key).hintFg))
                 .margin({ top: 6, right: 12 })
@@ -1474,41 +1492,59 @@ struct KeyboardPanel {
   @Builder
   private topBar() {
     Row() {
-      if (this.frame.preedit.length > 0 || this.candidates.length > 0) {
-        if (!this.embed && this.frame.preedit.length > 0) {
-          Text(this.frame.preedit)
+      if (this.frame.preedit.length > 0 || this.candidates.length > 0 || this.convenienceGuide) {
+        if (!this.embed && (this.frame.preedit.length > 0 || this.convenienceGuide)) {
+          // 便捷引导态前缀单引号始终固定在编码区最前面，后续数字/字母紧随其后
+          Text(this.convenienceGuide ? "'" + this.frame.preedit : this.frame.preedit)
             .fontSize(14)
             .fontColor(this.paintColor(this.palette.preeditFg))
             .margin({ left: 12, right: 6 })
         }
         // 多渲染若干候选由可用宽度自然裁切：能显示几个就显示几个，右侧展开/收起键始终露出
         Row() {
-          ForEach(this.candidates.slice(0, 10), (item: FlypyCandidateItem, idx: number) => {
+          if (this.convenienceGuide && this.candidates.length === 0) {
+            // 刚进入便捷引导、核心尚未出候选时，候选区给出 1.=，点它直接上屏等号
             Row() {
-              Text((idx + 1).toString())
+              Text('1')
                 .fontSize(14)
                 .fontColor(this.paintColor(this.palette.candidateHintFg))
                 .margin({ right: 4 })
-              Text(item.text)
+              Text('=')
                 .fontSize(18)
-                .fontColor(this.paintColor(idx === 0 ? this.palette.candidateFirstFg : this.palette.candidateFg))
-              if (item.comment.length > 0) {
-                Text(item.comment)
-                  .fontSize(13)
-                  .fontColor(this.paintColor(this.palette.candidateHintFg))
-                  .margin({ left: 4 })
-              }
+                .fontColor(this.paintColor(this.palette.candidateFirstFg))
             }
             .alignItems(VerticalAlign.Center)
             .padding({ left: 6, right: 12 })
             .flexShrink(0)
             .onClick(() => {
-              this.lastTapId = '';
-              this.lastSwipeUpId = '';
-              WindCoreBridge.getInstance().selectCandidate(item.index);
+              this.commitEqualsRaw();
             })
-          }, (item: FlypyCandidateItem) => this.palette.id + '_' +
-            item.index.toString() + '_' + item.text + '_' + item.comment)
+          } else {
+            ForEach(this.candidates.slice(0, 10), (item: FlypyCandidateItem, idx: number) => {
+              Row() {
+                Text((idx + 1).toString())
+                  .fontSize(14)
+                  .fontColor(this.paintColor(this.palette.candidateHintFg))
+                  .margin({ right: 4 })
+                Text(item.text)
+                  .fontSize(18)
+                  .fontColor(this.paintColor(idx === 0 ? this.palette.candidateFirstFg : this.palette.candidateFg))
+                if (item.comment.length > 0) {
+                  Text(item.comment)
+                    .fontSize(13)
+                    .fontColor(this.paintColor(this.palette.candidateHintFg))
+                    .margin({ left: 4 })
+                }
+              }
+              .alignItems(VerticalAlign.Center)
+              .padding({ left: 6, right: 12 })
+              .flexShrink(0)
+              .onClick(() => {
+                this.pickCandidate(item.index);
+              })
+            }, (item: FlypyCandidateItem) => this.palette.id + '_' +
+              item.index.toString() + '_' + item.text + '_' + item.comment)
+          }
         }
         .justifyContent(FlexAlign.Start)
         .layoutWeight(1)
@@ -1521,11 +1557,10 @@ struct KeyboardPanel {
           this.topBarItem(HIDE_ITEM)
         }
       } else {
-        // 仅中英图标项随 chineseMode 重建，避免整条顶栏在中英切换时全部销毁重建导致闪烁
+        // 顶栏 key 恒定：中英图标/文字由 topBarItem 内部直接读 chineseMode 局部刷新
         ForEach(TOP_BAR_ITEMS, (item: TopBarItem) => {
           this.topBarItem(item)
-        }, (item: TopBarItem) => 'tb_' + this.palette.id + '_' + item.id + '_' + this.dark +
-          (item.id === 'cn' ? '_' + this.chineseMode : ''))
+        }, (item: TopBarItem) => 'tb_' + this.palette.id + '_' + item.id + '_' + this.dark)
         Blank()
         this.topBarItem(HIDE_ITEM)
       }
@@ -1533,7 +1568,8 @@ struct KeyboardPanel {
     .width('100%')
     .height(this.layout.topHeight)
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.paintColor(this.frame.preedit.length > 0 ? this.palette.candidateBg : this.palette.statusBg))
+    .backgroundColor(this.paintColor(
+      this.frame.preedit.length > 0 || this.convenienceGuide ? this.palette.candidateBg : this.palette.statusBg))
   }
 
   private topBarMarginLeft(id: string): number {
@@ -1679,9 +1715,7 @@ struct KeyboardPanel {
             .alignItems(VerticalAlign.Center)
             .padding({ left: 10, right: 14, top: 8, bottom: 8 })
             .onClick(() => {
-              this.lastTapId = '';
-              this.lastSwipeUpId = '';
-              WindCoreBridge.getInstance().selectCandidate(item.index);
+              this.pickCandidate(item.index);
               this.expandedOffset = 0;
               AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
             })
@@ -1856,15 +1890,10 @@ struct KeyboardPanel {
                     face: this.keyFaceLabel(key),
                     hint: this.effectiveKey(key).hint
                   })
-                // 仅受中英影响的键（字母/空格/逗号句号）随 chineseMode 重建刷新键面与大小写；
-                // 其余键不携带 chineseMode，避免中英切换整键盘销毁重建闪屏
+                // key 不随 chineseMode / shift 态变化：中英切换不销毁重建任何键位，
+                // 键面大小写、空格中英、上档提示由 keyButton/keyFace 内部直接读状态局部刷新
                 }, (key: KeyDef) => this.palette.id + '_' + this.activeLayer + '_' +
-                  key.id + '_' + this.punctSwap.toString() +
-                  (key.slot === 'letter' || key.id === 'space' ||
-                   key.id === 'period' || key.id === 'comma'
-                    ? '_' + this.chineseMode.toString() : '') +
-                  (key.id === 'shift' ? '_' + this.shiftIcon() + '_' + this.shiftLabel() : '') +
-                  (key.slot === 'letter' ? '_' + (this.shiftLocked || this.shiftOnce).toString() : ''))
+                  key.id + '_' + this.punctSwap.toString())
                 if (row.tailWeight > 0) {
                   Row().layoutWeight(row.tailWeight)
                 }
@@ -1984,12 +2013,38 @@ struct KeyboardPanel {
     .backgroundColor(this.paintColor(this.palette.layerMiddle))
   }
 
+  /** 直通命令（如 ohx）出现固定/浮动候选窗选项时，即使浮动态也临时露出顶栏保证能点回固定 */
+  private isDirectCommandCandidates(): boolean {
+    for (let i = 0; i < this.candidates.length; i++) {
+      const text: string = this.candidates[i].text;
+      if (text === '[固定候选]' || text === '[浮动候选]') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 候选上屏统一入口：先按 UI 当前帧与候选词面前置分发鸿蒙直通，避免落到核心 $CC 报未登记键 */
+  private pickCandidate(index: number): void {
+    const bridge: WindCoreBridge = WindCoreBridge.getInstance();
+    const code: string = this.frame.preedit;
+    const found: FlypyCandidateItem | undefined = this.candidates.find(
+      (item: FlypyCandidateItem): boolean => item.index === index);
+    if (found !== undefined && bridge.dispatchHarmonyCandidate(code, found.text, code.length)) {
+      this.lastTapId = '';
+      this.lastSwipeUpId = '';
+      AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
+      return;
+    }
+    bridge.selectCandidate(index);
+  }
+
   build() {
     Column() {
       // 浮动候选窗态隐藏固定候选窗，但保留等高透明占位，保证键盘区不上移、不被拉高；
-      // 候选展开态隐藏顶栏，整块面板交给展开候选/键盘区
+      // 直通候选临时露出顶栏以点回固定；候选展开态隐藏顶栏，整块面板交给展开候选/键盘区
       if (!this.expanded) {
-        if (this.floating) {
+        if (this.floating && !this.isDirectCommandCandidates()) {
           Row()
             .width('100%')
             .height(this.layout.topHeight)

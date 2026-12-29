@@ -461,6 +461,7 @@ export class WindCoreBridge {
     this.pendingClient = undefined;
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+    AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
   }
 
   /** 清除鸿蒙预上屏区域，避免拼音编码残留在编辑框中。 */
@@ -497,6 +498,7 @@ export class WindCoreBridge {
       } else if (env.type === 'hide_candidates') {
         AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
         AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+        AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
       } else if (env.type === 'status') {
         const status = env.data as InputStatus;
         AppStorage.setOrCreate<boolean>('flypy_chinese', status.chinese_mode);
@@ -570,9 +572,11 @@ export class WindCoreBridge {
     const curCands = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
     const frameDirty = curFrame !== undefined && (curFrame.preedit.length > 0 || curFrame.hasCandidates);
     const candsDirty = curCands !== undefined && curCands.length > 0;
-    if (frameDirty || candsDirty) {
+    const guideDirty = AppStorage.get<boolean>('flypy_convenience_guide') === true;
+    if (frameDirty || candsDirty || guideDirty) {
       AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
       AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+      AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
     }
     if (kind === 0 || kind === 4) {
       if (ch === 0) {
@@ -658,6 +662,86 @@ export class WindCoreBridge {
     this.applyResult(nativeBridge.press(this.core, kind, ch, shifted, source), kind, ch, shifted);
   }
 
+  /**
+   * 候选点击前置分发：由 UI 直接传入当前编码与候选词面，命中鸿蒙直通动作时执行并返回 true。
+   * 不依赖 selectCandidate() 内对 AppStorage 的二次查找，避免取空时落到核心执行
+   * 词库 $CC 的 config.set("harmony.vt", ...) 而报「未登记的配置键」。
+   */
+  dispatchHarmonyCandidate(code: string, text: string, preeditLength: number): boolean {
+    if (this.core === undefined) {
+      return false;
+    }
+    const cfgActions: string[] = vtConfigActions(code, text);
+    if (cfgActions.length > 0) {
+      for (let i = 0; i < cfgActions.length; i++) {
+        this.runCommandResult('ConfigSet:' + cfgActions[i]);
+        if (cfgActions[i] === 'input.dual_lookup.enable=true') {
+          AppStorage.setOrCreate<boolean>('flypy_dual_lookup_on', true);
+          this.saveFunctionState('flypy_dual_lookup_on', true);
+        } else if (cfgActions[i] === 'input.dual_lookup.enable=false') {
+          AppStorage.setOrCreate<boolean>('flypy_dual_lookup_on', false);
+          this.saveFunctionState('flypy_dual_lookup_on', false);
+        }
+      }
+      this.clearCode(preeditLength);
+      this.runCommandResult('ConfigReloadAsync');
+      console.info(`[FlyPY] config.set async applied: ${cfgActions.join('; ')}`);
+      return true;
+    }
+    let harmonyActions: string[] = vtHarmonyActions(code, text);
+    if (harmonyActions.length === 0) {
+      harmonyActions = vtHarmonyActionsUniqueByText(text);
+    }
+    if (harmonyActions.length === 0) {
+      return false;
+    }
+    this.applyHarmonyActions(harmonyActions, preeditLength);
+    return true;
+  }
+
+  /** 执行鸿蒙渠道直通动作（SchemaSet/ConfigSet/SchemaDictSet/EmbedPreedit/FloatingCandidate/OpenUrl/ReloadAsync）。 */
+  private applyHarmonyActions(actions: string[], preeditLength: number): void {
+    let needReload: boolean = false;
+    for (let i = 0; i < actions.length; i++) {
+      const act: string = actions[i];
+      if (act.startsWith('OpenUrl:')) {
+        this.openUrl(act.slice('OpenUrl:'.length));
+      } else if (act.startsWith('EmbedPreedit:')) {
+        AppStorage.setOrCreate<boolean>('flypy_embed_preedit', act === 'EmbedPreedit:true');
+        this.clearPreview();
+      } else if (act.startsWith('FloatingCandidate:')) {
+        const floating: boolean = act === 'FloatingCandidate:true';
+        AppStorage.setOrCreate<boolean>('flypy_floating', floating);
+        if (floating) {
+          AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
+        }
+      } else if (act === 'ReloadAsync') {
+        needReload = true;
+      } else {
+        const res: string = this.runCommandResult(act);
+        console.info(`[FlyPY] vt command ${act} -> ${res}`);
+        // 组合直通（如 owm 完美：切分+暗库）同步功能页图标态，避免核心已生效但符号仍显关闭
+        if (act === 'ConfigSet:input.dual_lookup.enable=true' ||
+            act === 'ConfigSet:input.dual_lookup.enable=false') {
+          const on: boolean = act.endsWith('=true');
+          AppStorage.setOrCreate<boolean>('flypy_dual_lookup_on', on);
+          this.saveFunctionState('flypy_dual_lookup_on', on);
+        } else if (act === 'SchemaSet:engine.codetable.split_input=true' ||
+                   act === 'SchemaSet:engine.codetable.split_input=false') {
+          const on: boolean = act.endsWith('=true');
+          AppStorage.setOrCreate<boolean>('flypy_split_on', on);
+          this.saveFunctionState('flypy_split_on', on);
+        }
+        needReload = true;
+      }
+    }
+    this.clearCode(preeditLength);
+    if (needReload) {
+      this.runCommandResult('ConfigReloadAsync');
+    }
+    console.info(`[FlyPY] harmony vt applied: ${actions.join('; ')}`);
+  }
+
   selectCandidate(index: number): void {
     if (this.core === undefined) {
       return;
@@ -669,55 +753,7 @@ export class WindCoreBridge {
       : cands.find((item: FlypyCandidateItem): boolean => item.index === index);
     console.info(`[FlyPY] selectCandidate index=${index} preedit=${frame === undefined ? '<none>' : frame.preedit} text=${picked === undefined ? '<none>' : picked.text}`);
     if (frame !== undefined && picked !== undefined) {
-      const actions: string[] = vtConfigActions(frame.preedit, picked.text);
-      if (actions.length > 0) {
-        for (let i = 0; i < actions.length; i++) {
-          this.runCommandResult('ConfigSet:' + actions[i]);
-          if (actions[i] === 'input.dual_lookup.enable=true') {
-            AppStorage.setOrCreate<boolean>('flypy_dual_lookup_on', true);
-            this.saveFunctionState('flypy_dual_lookup_on', true);
-          } else if (actions[i] === 'input.dual_lookup.enable=false') {
-            AppStorage.setOrCreate<boolean>('flypy_dual_lookup_on', false);
-            this.saveFunctionState('flypy_dual_lookup_on', false);
-          }
-        }
-        this.clearCode(frame.preedit.length);
-        this.runCommandResult('ConfigReloadAsync');
-        console.info(`[FlyPY] config.set async applied: ${actions.join('; ')}`);
-        return;
-      }
-      let harmonyActions: string[] = vtHarmonyActions(frame.preedit, picked.text);
-      if (harmonyActions.length === 0) {
-        harmonyActions = vtHarmonyActionsUniqueByText(picked.text);
-      }
-      if (harmonyActions.length > 0) {
-        let needReload: boolean = false;
-        for (let i = 0; i < harmonyActions.length; i++) {
-          const act: string = harmonyActions[i];
-          if (act.startsWith('OpenUrl:')) {
-            this.openUrl(act.slice('OpenUrl:'.length));
-          } else if (act.startsWith('EmbedPreedit:')) {
-            AppStorage.setOrCreate<boolean>('flypy_embed_preedit', act === 'EmbedPreedit:true');
-            this.clearPreview();
-          } else if (act.startsWith('FloatingCandidate:')) {
-            const floating: boolean = act === 'FloatingCandidate:true';
-            AppStorage.setOrCreate<boolean>('flypy_floating', floating);
-            if (floating) {
-              AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
-            }
-          } else if (act === 'ReloadAsync') {
-            needReload = true;
-          } else {
-            const res: string = this.runCommandResult(act);
-            console.info(`[FlyPY] vt command ${act} -> ${res}`);
-            needReload = true;
-          }
-        }
-        this.clearCode(frame.preedit.length);
-        if (needReload) {
-          this.runCommandResult('ConfigReloadAsync');
-        }
-        console.info(`[FlyPY] harmony vt applied: ${harmonyActions.join('; ')}`);
+      if (this.dispatchHarmonyCandidate(frame.preedit, picked.text, frame.preedit.length)) {
         return;
       }
     }
@@ -814,6 +850,7 @@ export class WindCoreBridge {
     this.clearPreview();
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
+    AppStorage.setOrCreate<boolean>('flypy_convenience_guide', false);
     console.info('[FlyPY] clearCode -> core cleared, editor untouched');
   }
 
@@ -901,35 +938,37 @@ export class WindCoreBridge {
     }
   }
 
-  /** 计算光标所在行的 [行首, 行尾] 全文绝对索引（不含换行符） */
-  private currentLineInfo(client: inputMethodEngine.InputClient): LineInfo {
-    // 部分三方编辑控件（如 mt）未完整实现同步查询接口，逐项捕获避免一处失败拖垮整行操作。
+  /** 计算光标所在行的 [行首, 行尾] 全文绝对索引（不含换行符）；同步接口不可用时降级为异步 IPC */
+  private async currentLineInfo(client: inputMethodEngine.InputClient): Promise<LineInfo> {
+    // 部分三方编辑控件（如 MT 管理器）未实现 *Sync 同步查询，返回 12800003，需走异步接口。
     let before: string = '';
-    let beforeOk: boolean = false;
     try {
       before = client.getForwardSync(2048);
-      beforeOk = true;
     } catch (err) {
-      console.error(`[FlyPY] getForwardSync threw: ${JSON.stringify(err)}`);
+      console.warn(`[FlyPY] getForwardSync unavailable: ${JSON.stringify(err)}, try async`);
+      before = await client.getForward(2048);
     }
     let after: string = '';
     try {
       after = client.getBackwardSync(2048);
     } catch (err) {
-      console.error(`[FlyPY] getBackwardSync threw: ${JSON.stringify(err)}`);
-    }
-    if (!beforeOk) {
-      throw new Error('getForwardSync unavailable');
+      console.warn(`[FlyPY] getBackwardSync unavailable: ${JSON.stringify(err)}, try async`);
+      after = await client.getBackward(2048);
     }
     let idx: number = -1;
     try {
       idx = client.getTextIndexAtCursorSync();
     } catch (err) {
-      console.error(`[FlyPY] getTextIndexAtCursorSync threw: ${JSON.stringify(err)}; fallback to forward length`);
-      if (before.length >= 2048) {
-        throw new Error('getTextIndexAtCursorSync unavailable and forward truncated');
+      console.warn(`[FlyPY] getTextIndexAtCursorSync unavailable, try async`);
+      try {
+        idx = await client.getTextIndexAtCursor();
+      } catch (err2) {
+        console.warn(`[FlyPY] getTextIndexAtCursor async unavailable; fallback to forward length`);
+        if (before.length >= 2048) {
+          throw new Error('cursor index unavailable and forward truncated');
+        }
+        idx = before.length;
       }
-      idx = before.length;
     }
     const preNl: number = before.lastIndexOf('\n');
     const beforeInLine: string = before.slice(preNl + 1);
@@ -946,17 +985,22 @@ export class WindCoreBridge {
   }
 
   /** 选中光标所在行（不含换行），用于 shift 下滑：不落到 SELECT_ALL */
-  selectCurrentLine(): void {
+  private async selectCurrentLine(): Promise<void> {
     const client = this.client;
     if (client === undefined) {
       return;
     }
     try {
-      const info: LineInfo = this.currentLineInfo(client);
+      const info: LineInfo = await this.currentLineInfo(client);
       if (info.end <= info.start) {
         return;
       }
-      client.selectByRangeSync({ start: info.start, end: info.end });
+      try {
+        client.selectByRangeSync({ start: info.start, end: info.end });
+      } catch (err) {
+        console.warn(`[FlyPY] selectByRangeSync unavailable: ${JSON.stringify(err)}, try async`);
+        await client.selectByRange({ start: info.start, end: info.end });
+      }
       console.info(`[FlyPY] selectCurrentLine [${info.start},${info.end}] cursor=${info.idx}`);
     } catch (err) {
       console.error(`[FlyPY] selectCurrentLine threw: ${JSON.stringify(err)}`);
@@ -1033,7 +1077,7 @@ export class WindCoreBridge {
   }
 
   /** 删除光标所在整行（行首到行尾，不含换行）并缓存，供回车下滑恢复 */
-  deleteCurrentLine(): void {
+  private async deleteCurrentLine(): Promise<void> {
     const client = this.client;
     if (client === undefined) {
       return;
@@ -1043,17 +1087,27 @@ export class WindCoreBridge {
       if (frame !== undefined && frame.preedit.length > 0) {
         this.clearCode(frame.preedit.length);
       }
-      const info: LineInfo = this.currentLineInfo(client);
+      const info: LineInfo = await this.currentLineInfo(client);
       const line: string = info.beforeInLine + info.afterInLine;
       if (line.length === 0) {
         return;
       }
       this.deletedLineText = line;
       if (info.afterInLine.length > 0) {
-        client.deleteBackwardSync(info.afterInLine.length);
+        try {
+          client.deleteBackwardSync(info.afterInLine.length);
+        } catch (err) {
+          console.warn(`[FlyPY] deleteBackwardSync unavailable: ${JSON.stringify(err)}, try async`);
+          await client.deleteBackward(info.afterInLine.length);
+        }
       }
       if (info.beforeInLine.length > 0) {
-        client.deleteForwardSync(info.beforeInLine.length);
+        try {
+          client.deleteForwardSync(info.beforeInLine.length);
+        } catch (err) {
+          console.warn(`[FlyPY] deleteForwardSync unavailable: ${JSON.stringify(err)}, try async`);
+          await client.deleteForward(info.beforeInLine.length);
+        }
       }
       console.info(`[FlyPY] deleteCurrentLine len=${line.length} before=${info.beforeInLine.length} after=${info.afterInLine.length}`);
     } catch (err) {

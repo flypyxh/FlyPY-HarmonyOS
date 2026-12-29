@@ -12,7 +12,13 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
   private panel?: inputMethodEngine.Panel;
   private floatingPanel?: inputMethodEngine.Panel;
   private creatingPanel: boolean = false;
+  private creatingFloating: boolean = false;
   private panelRetryTimer: number = -1;
+  private floatingRetryTimer: number = -1;
+  private cursorX: number = 0;
+  private cursorY: number = 0;
+  private cursorH: number = 0;
+  private hasCursor: boolean = false;
   private envCallbackId: number = -1;
 
 
@@ -36,6 +42,7 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     AppStorage.setOrCreate<boolean>('flypy_candidate_expanded', false);
     AppStorage.setOrCreate<string>('flypy_cursor', '');
     AppStorage.setOrCreate<boolean>('flypy_auto_num', false);
+    AppStorage.setOrCreate<number>('flypy_auto_num_seq', 0);
     AppStorage.setOrCreate<number>('flypy_reset_layer', 0);
     console.warn(`[FlyPY] isPhone=${isPhone}`);
     this.applyColorMode(this.context.config.colorMode);
@@ -62,8 +69,9 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     this.keyboardDelegate.on('cursorContextChange', this.onCursorContextChange);
     this.keyboardDelegate.on('editorAttributeChanged', this.onEditorAttributeChanged);
     this.createKeyboardPanel();
-    // 系统限制单个 IME 只能创建一个 SOFT_KEYBOARD 面板，FLAG_CANDIDATE 无法与主键盘共存（报 code=1），
-    // 因此不再尝试创建独立候选词面板；候选栏由 KeyboardPanel 顶栏统一承载。
+    // 单 IME 允许 1 个 SOFT_KEYBOARD + 1 个 STATUS_BAR 面板；
+    // 浮动候选窗挂在 STATUS_BAR 面板上，可按光标坐标 moveTo，不与主键盘冲突。
+    this.createFloatingCandidatePanel();
   }
 
   /** 自动跟随态直通系统色；手动态保持锁定不被系统色覆盖。 */
@@ -84,10 +92,99 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     console.warn(`[FlyPY] colorMode=${mode} dark=${dark} auto`);
   }
 
-  /** 光标屏幕位置：供浮动候选窗跟随定位（手机光标上方、平板光标下方）。 */
+  /** 光标屏幕位置：供浮动候选窗跟随定位（手机优先光标上方，平板光标下方）。 */
   private readonly onCursorContextChange = (x: number, y: number, height: number): void => {
+    this.cursorX = x;
+    this.cursorY = y;
+    this.cursorH = height;
+    this.hasCursor = true;
     AppStorage.setOrCreate<string>('flypy_cursor', `${x},${y},${height}`);
+    if (AppStorage.get<boolean>('flypy_floating') === true) {
+      this.moveFloatingPanel();
+    }
   };
+
+  /** 创建 STATUS_BAR 辅助面板承载浮动候选窗；先试 FLG_FLOATING（可 moveTo），失败退 FLG_FIXED。 */
+  private async createFloatingCandidatePanel(retryOnFail: boolean = true, floatingFlag: boolean = true): Promise<void> {
+    if (this.imeAbility === undefined || this.floatingPanel !== undefined || this.creatingFloating) {
+      return;
+    }
+    this.creatingFloating = true;
+    let panel: inputMethodEngine.Panel | undefined = undefined;
+    try {
+      const disp = display.getDefaultDisplaySync();
+      const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
+      const winH = Math.round(56 * density);
+      const winW = Math.round(disp.width * 0.9);
+      const created: inputMethodEngine.Panel = await this.imeAbility.createPanel(this.context, {
+        type: inputMethodEngine.PanelType.STATUS_BAR,
+        flag: floatingFlag
+          ? inputMethodEngine.PanelFlag.FLG_FLOATING
+          : inputMethodEngine.PanelFlag.FLG_FIXED
+      });
+      panel = created;
+      await created.resize(winW, winH);
+      this.floatingPanel = created;
+      WindCoreBridge.setFloatingPanel(created);
+      await created.setUiContent('pages/FloatingCandidate');
+      console.warn(`[FlyPY] createFloatingCandidatePanel ready flag=${floatingFlag ? 'FLOATING' : 'FIXED'}`);
+    } catch (err) {
+      console.error(`[FlyPY] createFloatingCandidatePanel failed flag=${floatingFlag}: ${JSON.stringify(err)}`);
+      if (panel !== undefined && this.imeAbility !== undefined) {
+        try {
+          this.imeAbility.destroyPanel(panel);
+        } catch (_destroyErr) {}
+      }
+      this.floatingPanel = undefined;
+      WindCoreBridge.setFloatingPanel(undefined);
+      if (floatingFlag) {
+        // FLG_FLOATING 不被当前系统版本接受时，退固定态仍可显示浮卡（仅 moveTo 不生效）
+        this.creatingFloating = false;
+        await this.createFloatingCandidatePanel(retryOnFail, false);
+        return;
+      }
+      if (retryOnFail && this.floatingRetryTimer < 0) {
+        this.floatingRetryTimer = setTimeout(() => {
+          this.floatingRetryTimer = -1;
+          this.createFloatingCandidatePanel(false);
+        }, 300);
+      }
+    } finally {
+      this.creatingFloating = false;
+    }
+  }
+
+  /** 将候选浮窗移动到光标附近并收敛在屏幕内；无光标坐标时回退屏幕上方安全位。 */
+  private moveFloatingPanel(): void {
+    const panel = this.floatingPanel;
+    if (panel === undefined) {
+      return;
+    }
+    try {
+      const disp = display.getDefaultDisplaySync();
+      const density = disp.densityPixels > 0 ? disp.densityPixels : (disp.yDPI / 160);
+      const winH = Math.round(56 * density);
+      const winW = Math.round(disp.width * 0.9);
+      let x = Math.round(disp.width * 0.05);
+      let y = Math.round(disp.height * 0.3);
+      if (this.hasCursor) {
+        x = Math.max(0, Math.min(this.cursorX - Math.round(winW / 2), disp.width - winW));
+        const above = this.cursorY - winH - Math.round(8 * density);
+        const below = this.cursorY + this.cursorH + Math.round(8 * density);
+        y = deviceInfo.deviceType === 'phone'
+          ? (above >= 0 ? above : Math.min(disp.height - winH, below))
+          : Math.min(disp.height - winH, below);
+      }
+      panel.resize(winW, winH)
+        .then((): Promise<void> => panel.moveTo(Math.round(x), Math.round(y)))
+        .then((): void => { console.info(`[FlyPY] floating moveTo ${Math.round(x)},${Math.round(y)}`); })
+        .catch((err: Object): void => {
+          console.error(`[FlyPY] floating reposition failed: ${JSON.stringify(err)}`);
+        });
+    } catch (err) {
+      console.error(`[FlyPY] moveFloatingPanel threw: ${JSON.stringify(err)}`);
+    }
+  }
 
   /**
    * 创建主键盘面板。onCreate 与 onInputStart 均可调用：
@@ -145,7 +242,11 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
       pattern === inputMethodEngine.PATTERN_NUMBER_DECIMAL ||
       pattern === inputMethodEngine.PATTERN_ONE_TIME_CODE;
     AppStorage.setOrCreate<boolean>('flypy_auto_num', needNum);
-    console.warn(`[FlyPY] editorPattern=${pattern} autoNum=${needNum}`);
+    // 同值写入不会触发 @Watch，用独立序号保证每次读到编辑框属性都同步一次目标层
+    // （可纠正 inputStart 复位把数字层覆盖回主键盘的时序问题）
+    const numSeq = (AppStorage.get<number>('flypy_auto_num_seq') ?? 0) + 1;
+    AppStorage.setOrCreate<number>('flypy_auto_num_seq', numSeq);
+    console.warn(`[FlyPY] editorPattern=${pattern} autoNum=${needNum} seq=${numSeq}`);
   }
 
   private readonly onEditorAttributeChanged = (attr: inputMethodEngine.EditorAttribute): void => {
@@ -182,11 +283,20 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
       console.warn('[FlyPY] onInputStart panel missing, rebuild');
       this.createKeyboardPanel();
     }
+    if (this.floatingPanel === undefined) {
+      console.warn('[FlyPY] onInputStart floating panel missing, rebuild');
+      this.createFloatingCandidatePanel();
+    }
   };
 
   private readonly onInputStop = (): void => {
     WindCoreBridge.getInstance().unbindInputClient();
     AppStorage.setOrCreate<boolean>('flypy_floating', false);
+    if (this.floatingPanel !== undefined) {
+      try {
+        this.floatingPanel.hide().catch((_err: Object): void => {});
+      } catch (_err) {}
+    }
     // 输入框失焦（含切应用）后回主键盘，避免数字层被粘住
     AppStorage.setOrCreate<boolean>('flypy_auto_num', false);
     this.resetKeyboardLayer('inputStop');
@@ -222,6 +332,10 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     if (this.panelRetryTimer >= 0) {
       clearTimeout(this.panelRetryTimer);
       this.panelRetryTimer = -1;
+    }
+    if (this.floatingRetryTimer >= 0) {
+      clearTimeout(this.floatingRetryTimer);
+      this.floatingRetryTimer = -1;
     }
     if (this.envCallbackId >= 0) {
       try {
