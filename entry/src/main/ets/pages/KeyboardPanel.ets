@@ -8,7 +8,7 @@ import { FlypyFrame, FlypyCandidateItem, WindCoreBridge } from '../inputmethod/W
 import { DEFAULT_LAYOUT, GestureAction, KeyDef, LayoutDef, RowDef } from './KeyboardLayout';
 import {
   DAY_ICONS, DAY_PALETTE, NIGHT_ICONS, NIGHT_PALETTE, TOP_BAR_ITEMS, TOP_EXPAND_ITEM,
-  KeySlotPaint, PaintSpec, PaletteDef, TopBarItem, TopIcons, iconOf, resolveSlot
+  KeySlotPaint, Offset4, PaintSpec, PaletteDef, TopBarItem, TopIcons, iconOf, resolveSlot
 } from './SkinPalette';
 
 const EMPTY_FRAME: FlypyFrame = {
@@ -1341,35 +1341,50 @@ struct KeyboardPanel {
     .padding({ top: 7.5, right: rightPad })
   }
 
+  /** @Builder 内不允许局部变量声明，键面绘制参数改由普通方法提供（返回值非 null，避免 null 收窄） */
+  private facePaintOf($$: PressedState, isHint: boolean): PaintSpec {
+    return isHint ? this.slotOfKey($$.key, $$.pal).hintFg : this.fgOfKey($$.key, $$.pressedId, $$.pal);
+  }
+
+  private faceImageNameOf($$: PressedState, isHint: boolean): string {
+    const p: PaintSpec = this.facePaintOf($$, isHint);
+    return p.image === null ? '' : p.image.name;
+  }
+
+  private faceImageOffsetOf($$: PressedState, isHint: boolean): Offset4 {
+    const p: PaintSpec = this.facePaintOf($$, isHint);
+    return p.image === null ? { top: 0, bottom: 0, left: 0, right: 0 } : p.image.offset;
+  }
+
+  private faceTextOf($$: PressedState, isHint: boolean): string {
+    return isHint
+      ? this.hintOf(this.effectiveKey($$.key, $$.layer, this.punctSwap), this.chineseMode, $$.layer)
+      : this.keyFaceLabelOf($$.key, this.chineseMode, this.shiftLocked || this.shiftOnce, this.punctSwap);
+  }
+
   /** 上标独立叠在右上，主标签统一底部对齐，保证同排字符底边在一条水平线上 */
   @Builder
   private keyFace($$: PressedState) {
-    const hintText: string = this.hintOf(this.effectiveKey($$.key, $$.layer, this.punctSwap),
-      this.chineseMode, $$.layer);
-    const hintPaint: PaintSpec = this.slotOfKey($$.key, $$.pal).hintFg;
-    const faceText: string = this.keyFaceLabelOf($$.key, this.chineseMode,
-      this.shiftLocked || this.shiftOnce, this.punctSwap);
-    const facePaint: PaintSpec = this.fgOfKey($$.key, $$.pressedId, $$.pal);
     Stack() {
-      if (hintText.length > 0) {
+      if (this.faceTextOf($$, true).length > 0) {
         Column() {
           Row() {
             // 内联绘制上标，绕开多参数按值 @Builder 缓存：切中英时上档符号随 chineseMode 局部刷新
-            if (hintPaint.image !== null) {
-              Image(this.imageSrcOf(hintPaint.image.name))
+            if (this.faceImageNameOf($$, true).length > 0) {
+              Image(this.imageSrcOf(this.faceImageNameOf($$, true)))
                 .width(24)
                 .height(24)
                 .objectFit(ImageFit.Contain)
                 .margin({
-                  top: hintPaint.image.offset.top,
-                  bottom: hintPaint.image.offset.bottom,
-                  left: hintPaint.image.offset.left,
-                  right: hintPaint.image.offset.right
+                  top: this.faceImageOffsetOf($$, true).top,
+                  bottom: this.faceImageOffsetOf($$, true).bottom,
+                  left: this.faceImageOffsetOf($$, true).left,
+                  right: this.faceImageOffsetOf($$, true).right
                 })
             } else {
-              Text(hintText)
-                .fontSize(this.faceFontSize(hintText, true))
-                .fontColor(this.paintColor(hintPaint))
+              Text(this.faceTextOf($$, true))
+                .fontSize(this.faceFontSize(this.faceTextOf($$, true), true))
+                .fontColor(this.paintColor(this.facePaintOf($$, true)))
                 .fontFamily('HarmonyOS Sans')
                 .fontWeight(FontWeight.Normal)
             }
@@ -1384,21 +1399,21 @@ struct KeyboardPanel {
       }
       Column() {
         // 内联绘制主键面，绕开多参数按值 @Builder 缓存：切英文自动变小写、英文 shift 大小写随状态刷新
-        if (facePaint.image !== null) {
-          Image(this.imageSrcOf(facePaint.image.name))
+        if (this.faceImageNameOf($$, false).length > 0) {
+          Image(this.imageSrcOf(this.faceImageNameOf($$, false)))
             .width(32)
             .height(32)
             .objectFit(ImageFit.Contain)
             .margin({
-              top: facePaint.image.offset.top,
-              bottom: facePaint.image.offset.bottom,
-              left: facePaint.image.offset.left,
-              right: facePaint.image.offset.right
+              top: this.faceImageOffsetOf($$, false).top,
+              bottom: this.faceImageOffsetOf($$, false).bottom,
+              left: this.faceImageOffsetOf($$, false).left,
+              right: this.faceImageOffsetOf($$, false).right
             })
         } else {
-          Text(faceText)
-            .fontSize(this.faceFontSize(faceText, false))
-            .fontColor(this.paintColor(facePaint))
+          Text(this.faceTextOf($$, false))
+            .fontSize(this.faceFontSize(this.faceTextOf($$, false), false))
+            .fontColor(this.paintColor(this.facePaintOf($$, false)))
             .fontFamily('HarmonyOS Sans')
             .fontWeight(FontWeight.Medium)
         }
