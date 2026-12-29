@@ -216,11 +216,13 @@ struct FloatingCandidate {
               this.guideItem()
             } else {
               ForEach(this.candidates.slice(0, 2), (item: FlypyCandidateItem, idx: number) => {
-                this.candidateItem(item, idx)
+                Row() {
+                  this.candidateItem(item, idx)
+                }
+                .margin({ right: idx === 0 ? 14 : 0 })
               }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
             }
           }
-          .space(14)
           .layoutWeight(1)
           .justifyContent(FlexAlign.Start)
         }
