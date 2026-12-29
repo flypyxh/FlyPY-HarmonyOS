@@ -419,7 +419,6 @@ struct KeyboardPanel {
           const buf: ArrayBuffer = rm.getMediaContentSync(Number(res.id)).buffer as ArrayBuffer;
           const src: image.ImageSource = image.createImageSource(buf);
           this.pixelCache.set(name, src.createPixelMapSync());
-          src.releaseSync();
         } catch (err) {
           console.warn(`[FlyPY] preload skin image ${name} failed: ${JSON.stringify(err)}`);
         }
