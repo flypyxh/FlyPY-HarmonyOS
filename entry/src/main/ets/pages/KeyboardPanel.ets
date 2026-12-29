@@ -24,18 +24,29 @@ const HIDE_ITEM: TopBarItem = { id: 'hide', label: '隐藏', icon: 'hide' };
 /** 英文 shift 双击进入大写锁定的间隔：按鹤大要求放宽到 2000ms */
 const SHIFT_DOUBLE_TAP_MS: number = 2000;
 
-/** 固定键区槽位网格：所有层均 4 行，字母行含缩进最多 11 列；槽位坐标恒定，切层只换键位数据不重建组件 */
-const SLOT_ROWS: number = 4;
-const SLOT_COLS: number = 11;
-const SLOT_ROW_INDICES: number[] = [0, 1, 2, 3];
-const SLOT_COL_INDICES: number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-const EMPTY_KEY_ID: string = '__slot_empty__';
-/** 空槽权重必须是极小正数而非 0：layoutWeight(0) 时内层 Stack().width('100%') 会撑成整行宽，
- *  把同一 Row 内有权重的键位全部挤成 0 宽；0.01 对总权重 100 的影响 <0.1%，键宽与原布局逐像素一致 */
-const EMPTY_KEY: KeyDef = {
-  id: EMPTY_KEY_ID, slot: 'function', weight: 0.01, label: '', hint: '', actions: {}
-};
+/** 按需常驻键区：每个层首次进入时创建一套独立子树并永久保留，切层只切 visibility，不销毁重建也不跨层复用 */
+interface LayerState {
+  layer: string;
+  active: string;
+  pal: PaletteDef;
+  pressedId: string;
+  chinese: boolean;
+  locked: boolean;
+  once: boolean;
+  punct: boolean;
+}
 
+/** @Builder 单参数 $$ 按引用传递：键位定义固定属于本层，中英/shift/按下/标点状态局部刷新 */
+interface PressedState {
+  key: KeyDef;
+  layer: string;
+  pal: PaletteDef;
+  pressedId: string;
+  chinese: boolean;
+  locked: boolean;
+  once: boolean;
+  punct: boolean;
+}
 /** 顶栏单项按引用传参：中英图标/文字随 chineseMode 局部刷新而不重建 ForEach */
 interface TopBarState {
   item: TopBarItem;
@@ -114,8 +125,8 @@ struct KeyboardPanel {
   @State private palette: PaletteDef = DAY_PALETTE;
   @State private icons: TopIcons = DAY_ICONS;
   @State @Watch('onActiveLayerChange') private activeLayer: string = 'letter';
-  /** 固定 4×11 槽位矩阵：切层只整体替换此数组，44 个键位组件不销毁重建，彻底消除半绘制闪帧 */
-  @State private slots: KeyDef[] = [];
+  /** 按需常驻键区层：首次进入某层时追加，已创建的子树永不销毁；clip 为独立剪贴板面板不入此列 */
+  @State private mountedLayers: string[] = ['letter'];
   /** 皮肤背景与图标预解码缓存：切层时 Image 直接吃 PixelMap，避免异步解码造成半绘制闪帧 */
   private pixelCache: Map<string, image.PixelMap> = new Map();
   @State private clipInput: string = '';
@@ -145,44 +156,23 @@ struct KeyboardPanel {
     console.warn(`[FlyPY] panel dark=${this.dark} palette=${this.palette.id}`);
   }
 
-  /** 换层只替换固定槽位矩阵，不销毁键位组件；清按下态防高亮残留 */
+  /** 换层时按需挂载目标层子树（已挂载层不重复创建、不销毁），清按下态防高亮残留 */
   private onActiveLayerChange(): void {
     this.clearPressed();
-    this.rebuildSlots();
+    this.mountLayer(this.activeLayer);
+  }
+
+  /** 首次进入某层才创建其独立键区子树，后续切回只改 visibility */
+  private mountLayer(layer: string): void {
+    if (layer === 'clip' || this.mountedLayers.indexOf(layer) >= 0) {
+      return;
+    }
+    this.mountedLayers = [...this.mountedLayers, layer];
+    console.info(`[FlyPY] layer subtree mounted=${layer} total=${this.mountedLayers.length}`);
   }
 
   private onPunctSwapChange(): void {
-    this.rebuildSlots();
-  }
-
-  private emptyKey(weight: number): KeyDef {
-    return { id: EMPTY_KEY_ID, slot: 'function', weight: weight, label: '', hint: '', actions: {} };
-  }
-
-  /** 按当前层重建 4×11 固定槽位矩阵：只换数组引用，44 个键位组件始终复用，不产生半绘制闪帧 */
-  private rebuildSlots(): void {
-    const rows: RowDef[] = this.rowsOfLayer();
-    const next: KeyDef[] = [];
-    for (let i = 0; i < SLOT_ROWS * SLOT_COLS; i++) {
-      next.push(EMPTY_KEY);
-    }
-    for (let r = 0; r < SLOT_ROWS && r < rows.length; r++) {
-      const row: RowDef = rows[r];
-      let c: number = 0;
-      if (row.leadWeight > 0 && c < SLOT_COLS) {
-        next[r * SLOT_COLS + c] = this.emptyKey(row.leadWeight);
-        c++;
-      }
-      for (let k = 0; k < row.keys.length && c < SLOT_COLS; k++, c++) {
-        next[r * SLOT_COLS + c] = row.keys[k];
-      }
-      if (row.tailWeight > 0 && c < SLOT_COLS) {
-        next[r * SLOT_COLS + c] = this.emptyKey(row.tailWeight);
-        c++;
-      }
-    }
-    this.slots = next;
-    console.info(`[FlyPY] slots rebuilt layer=${this.activeLayer} total=${next.length}`);
+    // 标点互换由 $$ 按引用传 punct 状态驱动各层键面刷新，无需重建键区
   }
 
   /** 切回中文时解除英文大写锁定/临时大写，避免中文态继续按大写方式输出 */
@@ -195,7 +185,6 @@ struct KeyboardPanel {
       this.lastTapId = '';
       console.warn('[FlyPY] chinese mode reset shiftLocked/shiftOnce');
     }
-    this.rebuildSlots();
   }
 
   aboutToAppear(): void {
@@ -222,7 +211,7 @@ struct KeyboardPanel {
     if (this.autoNum) {
       this.switchLayer('num');
     }
-    this.rebuildSlots();
+    this.mountLayer(this.activeLayer);
     this.initSounds();
   }
 
@@ -1103,11 +1092,12 @@ struct KeyboardPanel {
   }
 
   private keyFaceLabel(key: KeyDef): string {
-    return this.keyFaceLabelOf(key, this.chineseMode, this.shiftLocked || this.shiftOnce);
+    return this.keyFaceLabelOf(key, this.chineseMode, this.shiftLocked || this.shiftOnce,
+      this.punctSwap);
   }
 
-  /** 显式传入中英/shift 态，供键面 Builder 直接按 @State 重算键面文字 */
-  private keyFaceLabelOf(key: KeyDef, chinese: boolean, shifted: boolean): string {
+  /** 显式传入中英/shift/标点态，供按引用 @Builder 在局部刷新时重算键面文字 */
+  private keyFaceLabelOf(key: KeyDef, chinese: boolean, shifted: boolean, punct: boolean): string {
     if (key.id === 'space') {
       return chinese ? '中文' : 'EN';
     }
@@ -1117,24 +1107,25 @@ struct KeyboardPanel {
       }
       return key.label;
     }
-    if (key.id === 'period' && this.punctSwap) {
+    if (key.id === 'period' && punct) {
       return chinese ? '，' : ',';
     }
-    if (key.id === 'comma' && this.punctSwap) {
+    if (key.id === 'comma' && punct) {
       return chinese ? '。' : '.';
     }
     return key.label;
   }
 
-  /** 逗号句号互换：连带「有候选次选/三选」功能一起对调 */
-  private effectiveKey(key: KeyDef): KeyDef {
-    if (!this.punctSwap) {
+  /** 逗号句号互换：连带「有候选次选/三选」功能一起对调；layer 缺省取当前层 */
+  private effectiveKey(key: KeyDef, layer?: string, punct?: boolean): KeyDef {
+    const swap = punct === undefined ? this.punctSwap : punct;
+    if (!swap) {
       return key;
     }
     if (key.id === 'period' || key.id === 'comma') {
       const other = key.id === 'period'
-        ? this.findKey('comma')
-        : this.findKey('period');
+        ? this.findKey('comma', layer)
+        : this.findKey('period', layer);
       if (other !== undefined) {
         return other;
       }
@@ -1142,14 +1133,14 @@ struct KeyboardPanel {
     return key;
   }
 
-  /** ForEach 稳定 key 复用旧 KeyDef 时，事件处理始终取当前中英/标点态的最新定义 */
-  private liveKey(key: KeyDef): KeyDef {
-    const found: KeyDef | undefined = this.findKey(key.id);
+  /** 事件处理始终取所属层当前中英/标点态的最新定义 */
+  private liveKey(key: KeyDef, layer?: string): KeyDef {
+    const found: KeyDef | undefined = this.findKey(key.id, layer);
     return found === undefined ? key : found;
   }
 
-  private findKey(id: string): KeyDef | undefined {
-    const rows = this.rowsOfLayer();
+  private findKey(id: string, layer?: string): KeyDef | undefined {
+    const rows = this.rowsOfLayer(layer);
     for (let r = 0; r < rows.length; r++) {
       const keys = rows[r].keys;
       for (let c = 0; c < keys.length; c++) {
@@ -1161,26 +1152,45 @@ struct KeyboardPanel {
     return undefined;
   }
 
-  private rowsOfLayer(): RowDef[] {
-    if (this.activeLayer === 'num') {
+  /** 上档提示随中英态切换：中文/英文两套字母行提示表不同，显式按 chinese 取而不依赖全局状态追踪 */
+  private hintOf(key: KeyDef, chinese: boolean, layer: string): string {
+    if (layer !== 'letter') {
+      return key.hint;
+    }
+    const rows: RowDef[] = chinese ? this.layout.letterRows : this.layout.letterRowsEn;
+    for (let r = 0; r < rows.length; r++) {
+      const keys: KeyDef[] = rows[r].keys;
+      for (let c = 0; c < keys.length; c++) {
+        if (keys[c].id === key.id) {
+          return keys[c].hint;
+        }
+      }
+    }
+    return key.hint;
+  }
+
+  private rowsOfLayer(layer?: string, chinese?: boolean): RowDef[] {
+    const name = layer === undefined ? this.activeLayer : layer;
+    if (name === 'num') {
       return this.layout.numRows;
     }
-    if (this.activeLayer === 'zhSymbol') {
+    if (name === 'zhSymbol') {
       return this.layout.zhSymbolRows;
     }
-    if (this.activeLayer === 'enSymbol') {
+    if (name === 'enSymbol') {
       return this.layout.enSymbolRows;
     }
-    if (this.activeLayer === 'emoji') {
+    if (name === 'emoji') {
       return this.layout.emojiRows;
     }
-    if (this.activeLayer === 'special') {
+    if (name === 'special') {
       return this.layout.specialRows;
     }
-    if (this.activeLayer === 'function') {
+    if (name === 'function') {
       return this.layout.functionRows;
     }
-    return this.chineseMode ? this.layout.letterRows : this.layout.letterRowsEn;
+    const zh = chinese === undefined ? this.chineseMode : chinese;
+    return zh ? this.layout.letterRows : this.layout.letterRowsEn;
   }
 
   private faceFontSize(text: string, isHint: boolean): number {
@@ -1297,22 +1307,21 @@ struct KeyboardPanel {
 
   /** 上标独立叠在右上，主标签统一底部对齐，保证同排字符底边在一条水平线上 */
   @Builder
-  private keyFace(idx: number) {
+  private keyFace($$: PressedState) {
     Stack() {
-      if (this.effectiveKey(this.slots[idx]).hint.length > 0) {
+      if (this.hintOf(this.effectiveKey($$.key, $$.layer, $$.punct), $$.chinese, $$.layer).length > 0) {
         Column() {
-          this.hintRow(this.effectiveKey(this.slots[idx]).hint,
-            this.slotOfKey(this.slots[idx], this.palette).hintFg,
-            this.activeLayer === 'num' ? 14 : 8)
+          this.hintRow(this.hintOf(this.effectiveKey($$.key, $$.layer, $$.punct), $$.chinese, $$.layer),
+            this.slotOfKey($$.key, $$.pal).hintFg,
+            $$.layer === 'num' ? 14 : 8)
         }
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Start)
       }
       Column() {
-        this.foreground(this.keyFaceLabelOf(this.slots[idx],
-          this.chineseMode, this.shiftLocked || this.shiftOnce),
-          this.fgOfKey(this.slots[idx], this.pressedId, this.palette), false)
+        this.foreground(this.keyFaceLabelOf($$.key, $$.chinese, $$.locked || $$.once, $$.punct),
+          this.fgOfKey($$.key, $$.pressedId, $$.pal), false)
       }
       .width('100%')
       .height('100%')
@@ -1500,89 +1509,92 @@ struct KeyboardPanel {
   }
 
   @Builder
-  private keyButton(idx: number) {
+  private keyButton($$: PressedState) {
     Button() {
       Stack({ alignContent: Alignment.Center }) {
-        if (this.slots[idx].id !== EMPTY_KEY_ID) {
-          Stack() {
-            // 功能键盘页按钮背景透明，仅画符号+文字
-            if (this.activeLayer !== 'function') {
-              this.paintLayer(this.bgOfKey(this.slots[idx], this.pressedId, this.palette))
-            }
-            // 功能页返回键与符号键盘共用 keyIcon 32vp 箭头，其余 15 项走「符号+文字」底座对齐
-            if (this.activeLayer === 'function' &&
-              !this.isFunctionBackKey(this.slots[idx])) {
-              this.functionCell(this.slots[idx])
-            } else if (this.activeLayer === 'num' && this.candidates.length > 0 &&
-              this.slots[idx].id === 'num_close') {
-              this.candidateKeyLabel('2',
-                this.fgOfKey(this.slots[idx], this.pressedId, this.palette))
-            } else if (this.activeLayer === 'num' && this.candidates.length > 0 &&
-              this.slots[idx].id === 'num_dy') {
-              this.candidateKeyLabel('1',
-                this.fgOfKey(this.slots[idx], this.pressedId, this.palette))
-            } else if (this.activeLayer === 'num' && this.slots[idx].id === 'num_dy') {
-              this.keyIcon(iconOf(this.icons, 'dy'), this.slots[idx].label)
-            } else if (this.slots[idx].label === '返回' &&
-              this.slots[idx].slot === 'function') {
-              this.keyIcon(iconOf(this.icons, 'back'), '返回')
-            } else if (this.slots[idx].label === '回删' ||
-              this.slots[idx].slot === 'backspace') {
-              this.keyIcon(iconOf(this.icons, 'hs'), '⌫')
-            } else if (this.effectiveKey(this.slots[idx]).slot === 'enter') {
-              this.keyIcon(iconOf(this.icons, 'hc'), '↵')
-            } else if (this.activeLayer === 'letter' &&
-              this.effectiveKey(this.slots[idx]).id === 'shift') {
-              this.keyIcon(this.shiftIconOf(this.chineseMode, this.shiftLocked, this.shiftOnce),
-                this.shiftLabelOf(this.chineseMode, this.shiftLocked, this.shiftOnce))
-            } else if (this.activeLayer === 'letter' &&
-              this.effectiveKey(this.slots[idx]).id === 'num') {
-              this.foreground('ϟ12',
-                this.fgOfKey(this.slots[idx], this.pressedId, this.palette), false)
-            } else if (this.activeLayer === 'letter' &&
-              (this.effectiveKey(this.slots[idx]).id === 'period' ||
-                this.effectiveKey(this.slots[idx]).id === 'comma')) {
-              this.keyFace(idx)
-            } else if (this.activeLayer === 'letter' &&
-              this.effectiveKey(this.slots[idx]).id === 'space') {
-              Stack({ alignContent: Alignment.Center }) {
-                // 前景图可选，与右上角「中文 / EN」状态独立显示，二者不是互换关系
-                if (iconOf(this.icons, 'space').length > 0) {
-                  Image(this.imageSrcOf(iconOf(this.icons, 'space')))
-                    .width(140)
-                    .height(70)
-                    .objectFit(ImageFit.Contain)
-                }
-                Stack({ alignContent: Alignment.TopEnd }) {
-                  Text(this.keyFaceLabelOf(this.slots[idx],
-                    this.chineseMode, this.shiftLocked || this.shiftOnce))
-                    .fontSize(11)
-                    .fontColor(this.paintColor(
-                      this.slotOfKey(this.slots[idx], this.palette).hintFg))
-                    .margin({ top: 6, right: 12 })
-                }
-                .width('100%')
-                .height('100%')
+        Stack() {
+          // 功能键盘页按钮背景透明，仅画符号+文字
+          if ($$.layer !== 'function') {
+            this.paintLayer(this.bgOfKey($$.key, $$.pressedId, $$.pal))
+          }
+          // 功能页返回键与符号键盘共用 keyIcon 32vp 箭头，其余 15 项走「符号+文字」底座对齐
+          if ($$.layer === 'function' &&
+            !this.isFunctionBackKey($$.key)) {
+            this.functionCell($$.key)
+          } else if ($$.layer === 'num' && this.candidates.length > 0 &&
+            $$.key.id === 'num_close') {
+            this.candidateKeyLabel('2',
+              this.fgOfKey($$.key, $$.pressedId, $$.pal))
+          } else if ($$.layer === 'num' && this.candidates.length > 0 &&
+            $$.key.id === 'num_dy') {
+            this.candidateKeyLabel('1',
+              this.fgOfKey($$.key, $$.pressedId, $$.pal))
+          } else if ($$.layer === 'num' && $$.key.id === 'num_dy') {
+            this.keyIcon(iconOf(this.icons, 'dy'), $$.key.label)
+          } else if ($$.key.label === '返回' &&
+            $$.key.slot === 'function') {
+            this.keyIcon(iconOf(this.icons, 'back'), '返回')
+          } else if ($$.key.label === '回删' ||
+            $$.key.slot === 'backspace') {
+            this.keyIcon(iconOf(this.icons, 'hs'), '⌫')
+          } else if (this.effectiveKey($$.key, $$.layer, $$.punct).slot === 'enter') {
+            this.keyIcon(iconOf(this.icons, 'hc'), '↵')
+          } else if ($$.layer === 'letter' &&
+            this.effectiveKey($$.key, $$.layer, $$.punct).id === 'shift') {
+            this.keyIcon(this.shiftIconOf($$.chinese, $$.locked, $$.once),
+              this.shiftLabelOf($$.chinese, $$.locked, $$.once))
+          } else if ($$.layer === 'letter' &&
+            this.effectiveKey($$.key, $$.layer, $$.punct).id === 'num') {
+            this.foreground('ϟ12',
+              this.fgOfKey($$.key, $$.pressedId, $$.pal), false)
+          } else if ($$.layer === 'letter' &&
+            (this.effectiveKey($$.key, $$.layer, $$.punct).id === 'period' ||
+              this.effectiveKey($$.key, $$.layer, $$.punct).id === 'comma')) {
+            this.keyFace({
+              key: $$.key, layer: $$.layer, pal: $$.pal, pressedId: $$.pressedId,
+              chinese: $$.chinese, locked: $$.locked, once: $$.once, punct: $$.punct
+            })
+          } else if ($$.layer === 'letter' &&
+            this.effectiveKey($$.key, $$.layer, $$.punct).id === 'space') {
+            Stack({ alignContent: Alignment.Center }) {
+              // 前景图可选，与右上角「中文 / EN」状态独立显示，二者不是互换关系
+              if (iconOf(this.icons, 'space').length > 0) {
+                Image(this.imageSrcOf(iconOf(this.icons, 'space')))
+                  .width(140)
+                  .height(70)
+                  .objectFit(ImageFit.Contain)
+              }
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Text(this.keyFaceLabelOf($$.key, $$.chinese, $$.locked || $$.once, $$.punct))
+                  .fontSize(11)
+                  .fontColor(this.paintColor(
+                    this.slotOfKey($$.key, $$.pal).hintFg))
+                  .margin({ top: 6, right: 12 })
               }
               .width('100%')
               .height('100%')
-            } else {
-              this.keyFace(idx)
             }
-            if (this.popText.length > 0 &&
-              this.pressedId === this.effectiveKey(this.slots[idx]).id) {
-              Text(this.popText)
-                .fontSize(26)
-                .fontColor('#FFFFFF')
-                .backgroundColor('#CC000000')
-                .borderRadius(8)
-                .padding({ left: 10, right: 10, top: 2, bottom: 2 })
-                .position({ x: '20%', y: -30 })
-            }
+            .width('100%')
+            .height('100%')
+          } else {
+            this.keyFace({
+              key: $$.key, layer: $$.layer, pal: $$.pal, pressedId: $$.pressedId,
+              chinese: $$.chinese, locked: $$.locked, once: $$.once, punct: $$.punct
+            })
           }
-          .width('100%')
-          .height('100%')
+          if (this.popText.length > 0 &&
+            $$.pressedId === this.effectiveKey($$.key, $$.layer, $$.punct).id) {
+            Text(this.popText)
+              .fontSize(26)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#CC000000')
+              .borderRadius(8)
+              .padding({ left: 10, right: 10, top: 2, bottom: 2 })
+              .position({ x: '20%', y: -30 })
+          }
         }
+        .width('100%')
+        .height('100%')
       }
       .width('100%')
       .height('100%')
@@ -1590,10 +1602,10 @@ struct KeyboardPanel {
     .padding(0)
     .backgroundColor(Color.Transparent)
     .stateEffect(false)
-    .layoutWeight(this.slots[idx].weight)
+    .layoutWeight($$.key.weight)
     .height(this.layout.rowHeight)
     .onTouch((event: TouchEvent): void => {
-      const id = this.effectiveKey(this.liveKey(this.slots[idx])).id;
+      const id = this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id;
       if (event.type === TouchType.Down) {
         this.markPressed(id);
       } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
@@ -1604,35 +1616,35 @@ struct KeyboardPanel {
       GestureGroup(GestureMode.Exclusive,
         LongPressGesture({ duration: 320, repeat: false })
           .onAction((): void => {
-            this.onLongPress(this.effectiveKey(this.liveKey(this.slots[idx])));
+            this.onLongPress(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct));
           })
           .onActionEnd((): void => {
-            this.releasePressed(this.effectiveKey(this.liveKey(this.slots[idx])).id);
+            this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id);
             this.stopRepeatDelete();
           })
           .onActionCancel((): void => {
-            this.releasePressed(this.effectiveKey(this.liveKey(this.slots[idx])).id);
+            this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id);
             this.stopRepeatDelete();
           }),
         PanGesture({ distance: 20 }).onActionEnd((e: GestureEvent): void => {
-          this.releasePressed(this.effectiveKey(this.liveKey(this.slots[idx])).id);
+          this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id);
           const dx = e.offsetX;
           const dy = e.offsetY;
           if (Math.abs(dx) > Math.abs(dy)) {
-            this.onSwipe(this.effectiveKey(this.liveKey(this.slots[idx])),
+            this.onSwipe(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct),
               dx < 0 ? 'left' : 'right');
           } else {
-            this.onSwipe(this.effectiveKey(this.liveKey(this.slots[idx])),
+            this.onSwipe(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct),
               dy < 0 ? 'up' : 'down');
           }
         }).onActionCancel((): void => {
-          this.releasePressed(this.effectiveKey(this.liveKey(this.slots[idx])).id);
+          this.releasePressed(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct).id);
           this.stopRepeatDelete();
         }),
         TapGesture({ count: 1 }).onAction((): void => {
           // 点击会消耗 shiftOnce，必须在动作前同步清按下态，防止高亮残留
           this.clearPressed();
-          this.onTap(this.effectiveKey(this.liveKey(this.slots[idx])));
+          this.onTap(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, $$.punct));
         })
       )
     )
@@ -2005,6 +2017,40 @@ struct KeyboardPanel {
     .backgroundColor(this.paintColor(this.palette.candidateBg))
   }
 
+  /** 单层独立键区子树：组件只属于本层，切层仅切 visibility，不跨层换内容 */
+  @Builder
+  private layerKeys($$: LayerState) {
+    Column() {
+      ForEach(this.rowsOfLayer($$.layer, $$.chinese),
+        (row: RowDef, rowIdx: number) => {
+          Row() {
+            if (row.leadWeight > 0) {
+              Row().layoutWeight(row.leadWeight)
+            }
+            ForEach(row.keys, (key: KeyDef) => {
+              this.keyButton({
+                key: key,
+                layer: $$.layer,
+                pal: $$.pal,
+                pressedId: $$.pressedId,
+                chinese: $$.chinese,
+                locked: $$.locked,
+                once: $$.once,
+                punct: $$.punct
+              })
+            }, (key: KeyDef) => 'k_' + $$.layer + '_' + rowIdx.toString() + '_' + key.id)
+            if (row.tailWeight > 0) {
+              Row().layoutWeight(row.tailWeight)
+            }
+          }
+          .width('100%')
+          .height(this.layout.rowHeight)
+        }, (row: RowDef, rowIdx: number) => 'r_' + $$.layer + '_' + rowIdx.toString())
+    }
+    .width('100%')
+    .visibility($$.active === $$.layer ? Visibility.Visible : Visibility.None)
+  }
+
   @Builder
   private keyArea() {
     Stack() {
@@ -2027,17 +2073,19 @@ struct KeyboardPanel {
         this.clipPanel()
       } else {
         Column() {
-          // 固定 4×11 槽位：ForEach key 与层/皮肤/中英全无关；keyButton 内按槽位索引直接读 @State，
-          // 切层/中英/配色只做属性局部更新，不销毁重建组件，也不跨层传数组引用（避免快照分裂）
-          ForEach(SLOT_ROW_INDICES, (rowIdx: number) => {
-            Row() {
-              ForEach(SLOT_COL_INDICES, (colIdx: number) => {
-                this.keyButton(rowIdx * SLOT_COLS + colIdx)
-              }, (colIdx: number) => 'col_' + colIdx.toString())
-            }
-            .width('100%')
-            .height(this.layout.rowHeight)
-          }, (rowIdx: number) => 'row_' + rowIdx.toString())
+          // 按需常驻：已挂载各层子树永久保留，ForEach key 恒为层名；切层只改 visibility
+          ForEach(this.mountedLayers, (layer: string) => {
+            this.layerKeys({
+              layer: layer,
+              active: this.activeLayer,
+              pal: this.palette,
+              pressedId: this.pressedId,
+              chinese: this.chineseMode,
+              locked: this.shiftLocked,
+              once: this.shiftOnce,
+              punct: this.punctSwap
+            })
+          }, (layer: string) => 'layer_' + layer)
         }
         .width('100%')
       }
