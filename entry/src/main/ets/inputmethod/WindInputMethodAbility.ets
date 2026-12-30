@@ -28,7 +28,10 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     console.warn('[FlyPY] IME onCreate enter');
     const isPhone = deviceInfo.deviceType === 'phone';
     AppStorage.setOrCreate<boolean>('flypy_is_phone', isPhone);
-    AppStorage.setOrCreate<string>('flypy_theme_mode', 'auto');
+    // 仅初始化缺省值：手动锁定的 day/night 由 funcPrefs 恢复，切输入法重建后不得被重置为 auto
+    if (AppStorage.get<string>('flypy_theme_mode') === undefined) {
+      AppStorage.setOrCreate<string>('flypy_theme_mode', 'auto');
+    }
     AppStorage.setOrCreate<boolean>('flypy_floating', false);
     AppStorage.setOrCreate<boolean>('flypy_embed_preedit', false);
     AppStorage.setOrCreate<boolean>('flypy_punct_swap', false);
@@ -67,8 +70,11 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     WindCoreBridge.setKeyboardHeightHook((floating: boolean): void => {
       this.applyKeyboardHeight(floating);
     });
-    // 不等待核心初始化，尽早从 preferences 恢复浮动态等开关，赶在键盘面板首帧之前
-    bridge.restoreFuncStateEarly(this.context);
+    // 不等待核心初始化，尽早从 preferences 恢复浮动态等开关，赶在键盘面板首帧之前；
+    // 恢复完成后重放一次系统色，使持久化的 day/night 锁定覆盖 onCreate 早期的 auto 结果
+    bridge.restoreFuncStateEarly(this.context).then((): void => {
+      this.applyColorMode(this.context.config.colorMode);
+    });
 
     this.imeAbility = inputMethodEngine.getInputMethodAbility();
     this.keyboardDelegate = inputMethodEngine.getKeyboardDelegate();

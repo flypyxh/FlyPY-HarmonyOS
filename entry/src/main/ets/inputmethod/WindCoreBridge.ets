@@ -1408,6 +1408,13 @@ export class WindCoreBridge {
       if (typeof st['flypy_func_level'] === 'string') {
         AppStorage.setOrCreate<string>('flypy_func_level', st['flypy_func_level'] as string);
       }
+      // 手动锁定的日夜模式需要跨输入法进程重建恢复，否则 onCreate 重置 auto 后会被系统色拉回夜间
+      if (typeof st['flypy_theme_mode'] === 'string') {
+        const mode: string = st['flypy_theme_mode'] as string;
+        if (mode === 'day' || mode === 'night' || mode === 'auto') {
+          AppStorage.setOrCreate<string>('flypy_theme_mode', mode);
+        }
+      }
       WindCoreBridge.applyKeyboardHeight(AppStorage.get<boolean>('flypy_floating') === true);
       console.info(`[FlyPY] func state restored: ${raw}`);
     } catch (err) {

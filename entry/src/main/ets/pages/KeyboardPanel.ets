@@ -623,6 +623,7 @@ struct KeyboardPanel {
     // 直接写 @StorageLink：双向同步回 AppStorage 且可靠触发 @Watch('onDarkChange')
     this.themeMode = nextDark ? 'night' : 'day';
     this.dark = nextDark;
+    WindCoreBridge.getInstance().saveFunctionState('flypy_theme_mode', this.themeMode);
     console.warn(`[FlyPY] theme toggle -> ${this.themeMode} dark=${this.dark}`);
   }
 
@@ -636,6 +637,7 @@ struct KeyboardPanel {
       dark = false;
     }
     this.dark = dark;
+    WindCoreBridge.getInstance().saveFunctionState('flypy_theme_mode', 'auto');
     console.warn(`[FlyPY] theme reset -> auto dark=${dark}`);
     this.feedback('跟随系统');
   }
@@ -1005,9 +1007,11 @@ struct KeyboardPanel {
       if (label === '淡然 · 日') {
         this.themeMode = 'day';
         this.dark = false;
+        WindCoreBridge.getInstance().saveFunctionState('flypy_theme_mode', 'day');
       } else if (label === '淡然 · 夜') {
         this.themeMode = 'night';
         this.dark = true;
+        WindCoreBridge.getInstance().saveFunctionState('flypy_theme_mode', 'night');
       } else if (label === '跟随系统') {
         this.resetThemeAuto();
       }
@@ -1320,20 +1324,19 @@ struct KeyboardPanel {
     return { left: '55px', right: '55px', top: '47px', bottom: '47px' };
   }
 
-  @Builder
-  private paintLayer(p: PaintSpec) {
-    if (p.image !== null) {
-      Image(this.imageSrcOf(p.image.name))
-        .width('100%')
-        .height('100%')
-        .objectFit(ImageFit.Fill)
-        .resizable({ slice: this.ninePatchSliceOf(p.image.name) })
-    } else {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.paintColor(p))
-    }
+  /** 键帽背景绘制参数由普通方法提供：@Builder 内不可声明局部变量，且必须直读 @State
+   *  （paintLayer 按值传参 @Builder 会缓存首次参数，导致 _ax 按下高亮与日夜键帽图不刷新） */
+  private bgSpecOf($$: PressedState): PaintSpec {
+    return this.bgOfKey($$.key, this.pressedId, this.palette);
+  }
+
+  private bgImageNameOf($$: PressedState): string {
+    const p: PaintSpec = this.bgSpecOf($$);
+    return p.image === null ? '' : p.image.name;
+  }
+
+  private bgColorOf($$: PressedState): string {
+    return this.paintColor(this.bgSpecOf($$));
   }
 
   /** 上标符号靠右上显示；上边距使符号中心落在「字母上边缘」与「键帽背景上边缘」的中间 */
@@ -1349,7 +1352,7 @@ struct KeyboardPanel {
 
   /** @Builder 内不允许局部变量声明，键面绘制参数改由普通方法提供（返回值非 null，避免 null 收窄） */
   private facePaintOf($$: PressedState, isHint: boolean): PaintSpec {
-    return isHint ? this.slotOfKey($$.key, this.palette).hintFg : this.fgOfKey($$.key, $$.pressedId, this.palette);
+    return isHint ? this.slotOfKey($$.key, this.palette).hintFg : this.fgOfKey($$.key, this.pressedId, this.palette);
   }
 
   private faceImageNameOf($$: PressedState, isHint: boolean): string {
@@ -1616,7 +1619,19 @@ struct KeyboardPanel {
         Stack() {
           // 功能键盘页按钮背景透明，仅画符号+文字
           if ($$.layer !== 'function') {
-            this.paintLayer(this.bgOfKey($$.key, $$.pressedId, this.palette))
+            // 内联绘制键帽背景：绕开按值 @Builder 缓存，随 pressedId / palette 局部刷新
+            if (this.bgImageNameOf($$).length > 0) {
+              Image(this.imageSrcOf(this.bgImageNameOf($$)))
+                .width('100%')
+                .height('100%')
+                .objectFit(ImageFit.Fill)
+                .resizable({ slice: this.ninePatchSliceOf(this.bgImageNameOf($$)) })
+            } else {
+              Column()
+                .width('100%')
+                .height('100%')
+                .backgroundColor(this.bgColorOf($$))
+            }
           }
           // 功能页返回键与符号键盘共用 keyIcon 32vp 箭头，其余 15 项走「符号+文字」底座对齐
           if ($$.layer === 'function' &&
@@ -1625,11 +1640,11 @@ struct KeyboardPanel {
           } else if ($$.layer === 'num' && this.candidates.length > 0 &&
             $$.key.id === 'num_close') {
             this.candidateKeyLabel('2',
-              this.fgOfKey($$.key, $$.pressedId, this.palette))
+              this.fgOfKey($$.key, this.pressedId, this.palette))
           } else if ($$.layer === 'num' && this.candidates.length > 0 &&
             $$.key.id === 'num_dy') {
             this.candidateKeyLabel('1',
-              this.fgOfKey($$.key, $$.pressedId, this.palette))
+              this.fgOfKey($$.key, this.pressedId, this.palette))
           } else if ($$.layer === 'num' && $$.key.id === 'num_dy') {
             this.keyIcon(iconOf(this.icons, 'dy'), $$.key.label)
           } else if (this.isFunctionBackKey($$.key) ||
@@ -1662,12 +1677,12 @@ struct KeyboardPanel {
           } else if ($$.layer === 'letter' &&
             this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'num') {
             this.foreground('ϟ12',
-              this.fgOfKey($$.key, $$.pressedId, this.palette), false)
+              this.fgOfKey($$.key, this.pressedId, this.palette), false)
           } else if ($$.layer === 'letter' &&
             (this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'period' ||
               this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'comma')) {
             this.keyFace({
-              key: $$.key, layer: $$.layer, pal: this.palette, pressedId: $$.pressedId,
+              key: $$.key, layer: $$.layer, pal: this.palette, pressedId: this.pressedId,
               chinese: this.chineseMode, locked: this.shiftLocked, once: this.shiftOnce, punct: this.punctSwap
             })
           } else if ($$.layer === 'letter' &&
@@ -1694,12 +1709,12 @@ struct KeyboardPanel {
             .height('100%')
           } else {
             this.keyFace({
-              key: $$.key, layer: $$.layer, pal: this.palette, pressedId: $$.pressedId,
+              key: $$.key, layer: $$.layer, pal: this.palette, pressedId: this.pressedId,
               chinese: this.chineseMode, locked: this.shiftLocked, once: this.shiftOnce, punct: this.punctSwap
             })
           }
           if (this.popText.length > 0 &&
-            $$.pressedId === this.effectiveKey($$.key, $$.layer, this.punctSwap).id) {
+            this.pressedId === this.effectiveKey($$.key, $$.layer, this.punctSwap).id) {
             Text(this.popText)
               .fontSize(26)
               .fontColor('#FFFFFF')
@@ -2160,7 +2175,7 @@ struct KeyboardPanel {
                 key: key,
                 layer: $$.layer,
                 pal: this.palette,
-                pressedId: $$.pressedId,
+                pressedId: this.pressedId,
                 chinese: this.chineseMode,
                 locked: this.shiftLocked,
                 once: this.shiftOnce,

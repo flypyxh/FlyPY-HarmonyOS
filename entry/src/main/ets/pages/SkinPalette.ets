@@ -170,15 +170,16 @@ export const NIGHT_PALETTE: PaletteDef = {
   preeditFg: color('#888888'),
   gestureBar: '#3A3D40',
   slots: {
-    letter: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ye', ZERO)),
-    function: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
-    space: slot(color('#FAFAFA'), color('#BDBABE'), image('kgb_ye', ZERO), image('kgb_ye', ZERO)),
+    // 夜间按下高亮图 *_ax_ye 已在资源中注册，此前 pressedBg 误写成常态图导致按下无反馈
+    letter: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ax_ye', ZERO)),
+    function: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ax_ye', ZERO)),
+    space: slot(color('#FAFAFA'), color('#BDBABE'), image('kgb_ye', ZERO), image('kgb_ax_ye', ZERO)),
     enter: slot(color('#FAFAFA'), color('#BDBABE'), image('hcb_ye', ZERO), image('hcb_ye', ZERO)),
-    shift: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
-    backspace: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
-    symbol: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ye', ZERO)),
-    symbolPad: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ye', ZERO)),
-    num: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ye', ZERO))
+    shift: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ax_ye', ZERO)),
+    backspace: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ax_ye', ZERO)),
+    symbol: slot(color('#FAFAFA'), color('#BDBABE'), image('gnb_ye', ZERO), image('gnb_ax_ye', ZERO)),
+    symbolPad: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ax_ye', ZERO)),
+    num: slot(color('#FAFAFA'), color('#BDBABE'), image('bdb_ye', ZERO), image('bdb_ax_ye', ZERO))
   },
   overrides: []
 };
