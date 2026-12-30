@@ -1458,6 +1458,11 @@ struct KeyboardPanel {
     }
   }
 
+  /** 前景图标名直读 @State icons：供 keyButton 内联绘制绕开多参数按值 @Builder 缓存 */
+  private keyIconNameOf(kind: string): string {
+    return iconOf(this.icons, kind);
+  }
+
   /** 按键前景图标统一 32vp（顶栏图标仍 28vp），与按下高亮键帽尺寸比例一致 */
   @Builder
   private keyIcon(icon: string, label: string) {
@@ -1639,24 +1644,77 @@ struct KeyboardPanel {
             this.functionCell($$.key)
           } else if ($$.layer === 'num' && this.candidates.length > 0 &&
             $$.key.id === 'num_close') {
-            this.candidateKeyLabel('2',
-              this.fgOfKey($$.key, this.pressedId, this.palette))
+            Text('2')
+              .fontSize(20)
+              .fontColor(this.paintColor(this.fgOfKey($$.key, this.pressedId, this.palette)))
+              .fontFamily('HarmonyOS Sans')
+              .fontWeight(FontWeight.Medium)
           } else if ($$.layer === 'num' && this.candidates.length > 0 &&
             $$.key.id === 'num_dy') {
-            this.candidateKeyLabel('1',
-              this.fgOfKey($$.key, this.pressedId, this.palette))
+            Text('1')
+              .fontSize(20)
+              .fontColor(this.paintColor(this.fgOfKey($$.key, this.pressedId, this.palette)))
+              .fontFamily('HarmonyOS Sans')
+              .fontWeight(FontWeight.Medium)
           } else if ($$.layer === 'num' && $$.key.id === 'num_dy') {
-            this.keyIcon(iconOf(this.icons, 'dy'), $$.key.label)
+            // 内联绘制，绕开 keyIcon(icon,label) 多参数按值 Builder 缓存：日夜图标随 @State icons 局部刷新
+            if (this.keyIconNameOf('dy').length > 0) {
+              Image(this.imageSrcOf(this.keyIconNameOf('dy')))
+                .width(32)
+                .height(32)
+                .objectFit(ImageFit.Contain)
+            } else {
+              Text($$.key.label)
+                .fontSize(15)
+                .fontColor(this.paintColor(this.palette.slots.letter.fg))
+                .fontFamily('HarmonyOS Sans')
+                .fontWeight(FontWeight.Medium)
+            }
           } else if (this.isFunctionBackKey($$.key) ||
             ($$.key.label === '返回' && $$.key.slot === 'function')) {
             // 功能页返回键 label 为空、返回图标存于 hint('↗')，必须按 tap.value==='back'
-            // 识别后走 keyIcon 32vp 居中箭头，否则会落到 keyFace 把 hint 当成右上角 8vp 上标
-            this.keyIcon(iconOf(this.icons, 'back'), '返回')
+            // 识别后内联绘制 32vp 居中箭头，否则会落到 keyFace 把 hint 当成右上角 8vp 上标
+            if (this.keyIconNameOf('back').length > 0) {
+              Image(this.imageSrcOf(this.keyIconNameOf('back')))
+                .width(32)
+                .height(32)
+                .objectFit(ImageFit.Contain)
+            } else {
+              Text('返回')
+                .fontSize(15)
+                .fontColor(this.paintColor(this.palette.slots.letter.fg))
+                .fontFamily('HarmonyOS Sans')
+                .fontWeight(FontWeight.Medium)
+            }
           } else if ($$.key.label === '回删' ||
             $$.key.slot === 'backspace') {
-            this.keyIcon(iconOf(this.icons, 'hs'), '⌫')
+            // 内联绘制：回删图标 tb_hs / tb_hs_ye 随日夜切换刷新
+            if (this.keyIconNameOf('hs').length > 0) {
+              Image(this.imageSrcOf(this.keyIconNameOf('hs')))
+                .width(32)
+                .height(32)
+                .objectFit(ImageFit.Contain)
+            } else {
+              Text('⌫')
+                .fontSize(15)
+                .fontColor(this.paintColor(this.palette.slots.letter.fg))
+                .fontFamily('HarmonyOS Sans')
+                .fontWeight(FontWeight.Medium)
+            }
           } else if (this.effectiveKey($$.key, $$.layer, this.punctSwap).slot === 'enter') {
-            this.keyIcon(iconOf(this.icons, 'hc'), '↵')
+            // 内联绘制：回车图标 tb_hc / tb_hc_ye 随日夜切换刷新
+            if (this.keyIconNameOf('hc').length > 0) {
+              Image(this.imageSrcOf(this.keyIconNameOf('hc')))
+                .width(32)
+                .height(32)
+                .objectFit(ImageFit.Contain)
+            } else {
+              Text('↵')
+                .fontSize(15)
+                .fontColor(this.paintColor(this.palette.slots.letter.fg))
+                .fontFamily('HarmonyOS Sans')
+                .fontWeight(FontWeight.Medium)
+            }
           } else if ($$.layer === 'letter' &&
             this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'shift') {
             // 内联绘制，绕开 keyIcon(icon,label) 多参数按值 Builder 的基本类型参数缓存：
@@ -1676,8 +1734,25 @@ struct KeyboardPanel {
             }
           } else if ($$.layer === 'letter' &&
             this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'num') {
-            this.foreground('ϟ12',
-              this.fgOfKey($$.key, this.pressedId, this.palette), false)
+            // 内联绘制，绕开 foreground(text,p,isHint) 多参数按值 Builder 缓存：ϟ12 前景随 palette/pressedId 刷新
+            if (this.faceImageNameOf($$, false).length > 0) {
+              Image(this.imageSrcOf(this.faceImageNameOf($$, false)))
+                .width(32)
+                .height(32)
+                .objectFit(ImageFit.Contain)
+                .margin({
+                  top: this.faceImageOffsetOf($$, false).top,
+                  bottom: this.faceImageOffsetOf($$, false).bottom,
+                  left: this.faceImageOffsetOf($$, false).left,
+                  right: this.faceImageOffsetOf($$, false).right
+                })
+            } else {
+              Text('ϟ12')
+                .fontSize(this.faceFontSize('ϟ12', false))
+                .fontColor(this.paintColor(this.facePaintOf($$, false)))
+                .fontFamily('HarmonyOS Sans')
+                .fontWeight(FontWeight.Medium)
+            }
           } else if ($$.layer === 'letter' &&
             (this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'period' ||
               this.effectiveKey($$.key, $$.layer, this.punctSwap).id === 'comma')) {
