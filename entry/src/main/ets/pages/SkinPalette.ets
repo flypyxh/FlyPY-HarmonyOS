@@ -268,17 +268,67 @@ export const XH_DAY_PALETTE: PaletteDef = {
     backspace: slot(color('#1F2223'), color('#999999'), image('xh_hsb', ZERO), image('xh_hsb_ax', ZERO)),
     symbol: slot(color('#1F2223'), color('#999999'), image('xh_key', ZERO), image('xh_key_ax', ZERO)),
     symbolPad: slot(color('#1F2223'), color('#999999'), image('xh_bdb', ZERO), image('xh_bdb_ax', ZERO)),
-    num: slot(color('#1F2223'), color('#999999'), image('xh_szb', ZERO), image('xh_szb_ax', ZERO))
+    num: slot(color('#1F2223'), color('#999999'), image('xh_bdb', ZERO), image('xh_bdb_ax', ZERO))
   },
   overrides: [
     {
-      id: 'num',
+      id: 'num_close',
       fg: null,
       hintFg: null,
       bg: image('xh_szb', ZERO),
       highlightBg: null,
       pressedFg: null,
       pressedBg: image('xh_szb_ax', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'zhs_0_6',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'ens_0_6',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'emo_0_6',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'spc_0_6',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'num_dy',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_dxb', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_dxb_ax', ZERO),
       pressedOverlay: null
     }
   ]
@@ -307,17 +357,67 @@ export const XH_NIGHT_PALETTE: PaletteDef = {
     backspace: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_hsb_ye', ZERO), image('xh_hsb_ax_ye', ZERO)),
     symbol: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_key_ye', ZERO), image('xh_key_ax_ye', ZERO)),
     symbolPad: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_bdb_ye', ZERO), image('xh_bdb_ax_ye', ZERO)),
-    num: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_szb_ye', ZERO), image('xh_szb_ax_ye', ZERO))
+    num: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_bdb_ye', ZERO), image('xh_bdb_ax_ye', ZERO))
   },
   overrides: [
     {
-      id: 'num',
+      id: 'num_close',
       fg: null,
       hintFg: null,
       bg: image('xh_szb_ye', ZERO),
       highlightBg: null,
       pressedFg: null,
       pressedBg: image('xh_szb_ax_ye', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'zhs_0_6',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb_ye', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax_ye', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'ens_0_6',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb_ye', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax_ye', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'emo_0_6',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb_ye', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax_ye', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'spc_0_6',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb_ye', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax_ye', ZERO),
+      pressedOverlay: null
+    },
+    {
+      id: 'num_dy',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_dxb_ye', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_dxb_ax_ye', ZERO),
       pressedOverlay: null
     }
   ]
