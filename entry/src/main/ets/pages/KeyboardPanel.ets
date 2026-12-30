@@ -1704,35 +1704,51 @@ struct KeyboardPanel {
   /** 功能页「键盘结构 / 配色皮肤」选单：结构与配色两层独立，超出键盘区可手指上下滑动 */
   @Builder
   private functionMenuOverlay() {
-    Scroll() {
-      Column() {
-        Text(this.funcMenu === 'keyboard' ? '键盘结构' : '配色皮肤')
-          .fontSize(20)
-          .fontColor(this.paintColor(this.palette.candidateFirstFg))
-          .fontFamily('HarmonyOS Sans')
-          .fontWeight(FontWeight.Medium)
-          .margin({ bottom: 8 })
-        if (this.funcMenu === 'keyboard') {
-          this.menuOption('小鹤键盘', true)
-          Text('当前仅内置 1 套键盘结构')
-            .fontSize(12)
-            .fontColor(this.paintColor(this.palette.candidateHintFg))
-            .margin({ top: 4, bottom: 10 })
-        } else {
-          this.menuOption('淡然', this.skinId === 'danran')
-          this.menuOption('小鹤', this.skinId === 'xh')
-          this.menuOption('跟随系统', this.themeMode === 'auto')
+    Stack() {
+      // 铺当前皮肤键盘区背景：淡然为纯色，小鹤为 xh_bj 图片；
+      // 图片型 layerBase 经 paintColor 会得到全透明，只设 backgroundColor 会让下层功能键盘透出重叠
+      if (this.layerImageName(this.palette.layerTop).length > 0) {
+        Image(this.imageSrcOf(this.layerImageName(this.palette.layerTop)))
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Fill)
+      } else {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.paintColor(this.palette.layerTop))
+      }
+      Scroll() {
+        Column() {
+          Text(this.funcMenu === 'keyboard' ? '键盘结构' : '配色皮肤')
+            .fontSize(20)
+            .fontColor(this.paintColor(this.palette.candidateFirstFg))
+            .fontFamily('HarmonyOS Sans')
+            .fontWeight(FontWeight.Medium)
+            .margin({ bottom: 8 })
+          if (this.funcMenu === 'keyboard') {
+            this.menuOption('小鹤键盘', true)
+            Text('当前仅内置 1 套键盘结构')
+              .fontSize(12)
+              .fontColor(this.paintColor(this.palette.candidateHintFg))
+              .margin({ top: 4, bottom: 10 })
+          } else {
+            this.menuOption('淡然', this.skinId === 'danran')
+            this.menuOption('小鹤', this.skinId === 'xh')
+            this.menuOption('跟随系统', this.themeMode === 'auto')
+          }
+          this.menuOption('返回功能页', false)
         }
-        this.menuOption('返回功能页', false)
+        .width('100%')
+        .padding({ top: 16, bottom: 24 })
+        .alignItems(HorizontalAlign.Center)
       }
       .width('100%')
-      .padding({ top: 16, bottom: 24 })
-      .alignItems(HorizontalAlign.Center)
+      .height('100%')
+      .scrollable(ScrollDirection.Vertical)
     }
     .width('100%')
     .height('100%')
-    .scrollable(ScrollDirection.Vertical)
-    .backgroundColor(this.paintColor(this.palette.layerBase))
   }
 
   @Builder
