@@ -1118,14 +1118,10 @@ struct KeyboardPanel {
       return;
     }
     if (this.funcMenu === 'skin') {
-      const bridge = WindCoreBridge.getInstance();
-      if (label === '淡然 · 日' || label === '淡然 · 夜' ||
-        label === '小鹤 · 日' || label === '小鹤 · 夜') {
-        this.skinId = label.startsWith('小鹤') ? 'xh' : 'danran';
-        this.themeMode = label.endsWith('夜') ? 'night' : 'day';
-        this.dark = this.themeMode === 'night';
-        bridge.saveFunctionState('flypy_skin_id', this.skinId);
-        bridge.saveFunctionState('flypy_theme_mode', this.themeMode);
+      // 按皮肤组选择：每组自带日/夜两套配色，日夜由顶栏按钮或「跟随系统」在组内切换
+      if (label === '淡然' || label === '小鹤') {
+        this.skinId = label === '小鹤' ? 'xh' : 'danran';
+        WindCoreBridge.getInstance().saveFunctionState('flypy_skin_id', this.skinId);
       } else if (label === '跟随系统') {
         this.resetThemeAuto();
       }
@@ -1723,10 +1719,8 @@ struct KeyboardPanel {
             .fontColor(this.paintColor(this.palette.candidateHintFg))
             .margin({ top: 4, bottom: 10 })
         } else {
-          this.menuOption('淡然 · 日', this.skinId === 'danran' && this.themeMode === 'day')
-          this.menuOption('淡然 · 夜', this.skinId === 'danran' && this.themeMode === 'night')
-          this.menuOption('小鹤 · 日', this.skinId === 'xh' && this.themeMode === 'day')
-          this.menuOption('小鹤 · 夜', this.skinId === 'xh' && this.themeMode === 'night')
+          this.menuOption('淡然', this.skinId === 'danran')
+          this.menuOption('小鹤', this.skinId === 'xh')
           this.menuOption('跟随系统', this.themeMode === 'auto')
         }
         this.menuOption('返回功能页', false)
