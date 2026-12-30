@@ -263,7 +263,7 @@ function buildLetterRows(zh: boolean): RowDef[] {
         {
           id: 'num',
           slot: 'function',
-          weight: 15,
+          weight: 16,
           label: 'ϟ12',
           hint: '',
           actions: {
@@ -274,19 +274,19 @@ function buildLetterRows(zh: boolean): RowDef[] {
         {
           id: 'period',
           slot: 'symbol',
-          weight: 15,
+          weight: 16,
           label: zh ? '。' : '.',
-          hint: '?',
+          hint: zh ? '？' : '?',
           actions: {
             tap: act('punct', '.', 1),
-            swipeUp: act('rawChar', '?', 0),
-            longPress: act('rawChar', '?', 0)
+            swipeUp: act('rawChar', zh ? '？' : '?', 0),
+            longPress: act('rawChar', zh ? '？' : '?', 0)
           }
         },
         {
           id: 'space',
           slot: 'space',
-          weight: 40,
+          weight: 36,
           label: zh ? '中文' : 'En',
           hint: '',
           actions: {
@@ -300,7 +300,7 @@ function buildLetterRows(zh: boolean): RowDef[] {
         {
           id: 'comma',
           slot: 'symbol',
-          weight: 15,
+          weight: 16,
           label: zh ? '，' : ',',
           hint: '=',
           actions: {
@@ -313,7 +313,7 @@ function buildLetterRows(zh: boolean): RowDef[] {
         {
           id: 'enter',
           slot: 'enter',
-          weight: 15,
+          weight: 16,
           label: '↵',
           hint: '',
           actions: {

@@ -1416,6 +1416,12 @@ export class WindCoreBridge {
           AppStorage.setOrCreate<string>('flypy_theme_mode', mode);
         }
       }
+      if (typeof st['flypy_skin_id'] === 'string') {
+        const skin: string = st['flypy_skin_id'] as string;
+        if (skin === 'danran' || skin === 'xh') {
+          AppStorage.setOrCreate<string>('flypy_skin_id', skin);
+        }
+      }
       WindCoreBridge.applyKeyboardHeight(AppStorage.get<boolean>('flypy_floating') === true);
       console.info(`[FlyPY] func state restored: ${raw}`);
     } catch (err) {

@@ -186,6 +186,7 @@ export const NIGHT_PALETTE: PaletteDef = {
 
 /** 顶栏与功能位图标按日夜成套映射，供渲染层解析。 */
 export interface TopIcons {
+  menu: string;
   open: string;
   cn: string;
   en: string;
@@ -205,6 +206,7 @@ export interface TopIcons {
 }
 
 export const DAY_ICONS: TopIcons = {
+  menu: '',
   open: 'vt_open',
   cn: 'vt_cn',
   en: 'vt_en',
@@ -224,6 +226,7 @@ export const DAY_ICONS: TopIcons = {
 };
 
 export const NIGHT_ICONS: TopIcons = {
+  menu: '',
   open: 'vt_open_ye',
   cn: 'vt_cn_ye',
   en: 'vt_en_ye',
@@ -240,6 +243,124 @@ export const NIGHT_ICONS: TopIcons = {
   hs: 'tb_hs_ye',
   hc: 'tb_hc_ye',
   esc: 'tb_esc_ye'
+};
+
+export const XH_DAY_PALETTE: PaletteDef = {
+  id: 'xh_day',
+  dark: false,
+  layerBase: image('xh_bg', ZERO),
+  layerMiddle: image('xh_bar', ZERO),
+  layerTop: image('xh_bj', ZERO),
+  statusBg: color(''),
+  candidateBg: color(''),
+  candidateFirstBg: color(''),
+  candidateFg: color('#666666'),
+  candidateFirstFg: color('#FF3366'),
+  candidateHintFg: color('#999999'),
+  preeditFg: color('#777777'),
+  gestureBar: '#B4BCC8',
+  slots: {
+    letter: slot(color('#1F2223'), color('#999999'), image('xh_key', ZERO), image('xh_key_ax', ZERO)),
+    function: slot(color('#1F2223'), color('#999999'), image('xh_bdb', ZERO), image('xh_bdb_ax', ZERO)),
+    space: slot(color('#1F2223'), color('#999999'), image('xh_kgb', ZERO), image('xh_kgb_ax', ZERO)),
+    enter: slot(color('#1F2223'), color('#999999'), image('xh_hcb', ZERO), image('xh_hcb_ax', ZERO)),
+    shift: slot(color('#1F2223'), color('#999999'), image('xh_dxb', ZERO), image('xh_dxb_ax', ZERO)),
+    backspace: slot(color('#1F2223'), color('#999999'), image('xh_hsb', ZERO), image('xh_hsb_ax', ZERO)),
+    symbol: slot(color('#1F2223'), color('#999999'), image('xh_key', ZERO), image('xh_key_ax', ZERO)),
+    symbolPad: slot(color('#1F2223'), color('#999999'), image('xh_bdb', ZERO), image('xh_bdb_ax', ZERO)),
+    num: slot(color('#1F2223'), color('#999999'), image('xh_szb', ZERO), image('xh_szb_ax', ZERO))
+  },
+  overrides: [
+    {
+      id: 'num',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax', ZERO),
+      pressedOverlay: null
+    }
+  ]
+};
+
+export const XH_NIGHT_PALETTE: PaletteDef = {
+  id: 'xh_night',
+  dark: true,
+  layerBase: image('xh_bg_ye', ZERO),
+  layerMiddle: image('xh_bar_ye', ZERO),
+  layerTop: image('xh_bj_ye', ZERO),
+  statusBg: color(''),
+  candidateBg: color(''),
+  candidateFirstBg: color(''),
+  candidateFg: color('#AAAAAA'),
+  candidateFirstFg: color('#F9BCC4'),
+  candidateHintFg: color('#9E9E9E'),
+  preeditFg: color('#777777'),
+  gestureBar: '#3A3D40',
+  slots: {
+    letter: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_key_ye', ZERO), image('xh_key_ax_ye', ZERO)),
+    function: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_bdb_ye', ZERO), image('xh_bdb_ax_ye', ZERO)),
+    space: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_kgb_ye', ZERO), image('xh_kgb_ax_ye', ZERO)),
+    enter: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_hcb_ye', ZERO), image('xh_hcb_ax_ye', ZERO)),
+    shift: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_dxb_ye', ZERO), image('xh_dxb_ax_ye', ZERO)),
+    backspace: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_hsb_ye', ZERO), image('xh_hsb_ax_ye', ZERO)),
+    symbol: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_key_ye', ZERO), image('xh_key_ax_ye', ZERO)),
+    symbolPad: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_bdb_ye', ZERO), image('xh_bdb_ax_ye', ZERO)),
+    num: slot(color('#FEFEFE'), color('#9E9E9E'), image('xh_szb_ye', ZERO), image('xh_szb_ax_ye', ZERO))
+  },
+  overrides: [
+    {
+      id: 'num',
+      fg: null,
+      hintFg: null,
+      bg: image('xh_szb_ye', ZERO),
+      highlightBg: null,
+      pressedFg: null,
+      pressedBg: image('xh_szb_ax_ye', ZERO),
+      pressedOverlay: null
+    }
+  ]
+};
+
+export const XH_DAY_ICONS: TopIcons = {
+  menu: 'xh_vt_logo',
+  open: 'xh_vt_open',
+  cn: 'xh_vt_cn',
+  en: 'xh_vt_en',
+  clip: 'xh_vt_clip',
+  urf: 'xh_vt_urf',
+  day: 'xh_vt_day',
+  hide: 'xh_vt_hide',
+  back: 'xh_tb_fh',
+  space: '',
+  dy: 'xh_tb_dy',
+  caps: 'xh_tb_caps',
+  shiftEn: 'xh_tb_en',
+  dx: 'xh_tb_dx',
+  hs: 'xh_tb_hs',
+  hc: 'xh_tb_hc',
+  esc: 'xh_tb_esc',
+};
+
+export const XH_NIGHT_ICONS: TopIcons = {
+  menu: 'xh_vt_logo_ye',
+  open: 'xh_vt_open_ye',
+  cn: 'xh_vt_cn_ye',
+  en: 'xh_vt_en_ye',
+  clip: 'xh_vt_clip_ye',
+  urf: 'xh_vt_urf_ye',
+  day: 'xh_vt_day_ye',
+  hide: 'xh_vt_hide_ye',
+  back: 'xh_tb_fh_ye',
+  space: '',
+  dy: 'xh_tb_dy_ye',
+  caps: 'xh_tb_caps_ye',
+  shiftEn: 'xh_tb_en_ye',
+  dx: 'xh_tb_dx_ye',
+  hs: 'xh_tb_hs_ye',
+  hc: 'xh_tb_hc_ye',
+  esc: 'xh_tb_esc_ye',
 };
 
 /** 顶栏功能位：顺序即显示顺序，增减只改本数组；icon 为空时按 label 显示文字。 */
@@ -270,6 +391,7 @@ export const BOTTOM_BACK_ICON_NIGHT: string = 'vt_back_ye';
 /** 按图标键取日夜资源名；空串表示无图，走文字兜底。 */
 export function iconOf(icons: TopIcons, key: string): string {
   switch (key) {
+    case 'menu': return icons.menu;
     case 'cn': return icons.cn;
     case 'en': return icons.en;
     case 'clip': return icons.clip;

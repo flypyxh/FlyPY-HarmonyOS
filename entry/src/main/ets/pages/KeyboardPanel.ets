@@ -7,7 +7,8 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { FlypyFrame, FlypyCandidateItem, WindCoreBridge } from '../inputmethod/WindCoreBridge';
 import { DEFAULT_LAYOUT, GestureAction, KeyDef, LayoutDef, RowDef } from './KeyboardLayout';
 import {
-  DAY_ICONS, DAY_PALETTE, NIGHT_ICONS, NIGHT_PALETTE, TOP_BAR_ITEMS, TOP_EXPAND_ITEM,
+  DAY_ICONS, DAY_PALETTE, NIGHT_ICONS, NIGHT_PALETTE,
+  XH_DAY_ICONS, XH_DAY_PALETTE, XH_NIGHT_ICONS, XH_NIGHT_PALETTE, TOP_BAR_ITEMS, TOP_EXPAND_ITEM,
   KeySlotPaint, Offset4, PaintSpec, PaletteDef, TopBarItem, TopIcons, iconOf, resolveSlot
 } from './SkinPalette';
 
@@ -112,6 +113,7 @@ struct KeyboardPanel {
   @StorageProp('flypy_punct_swap') @Watch('onPunctSwapChange') punctSwap: boolean = false;
   @StorageProp('flypy_candidate_expanded') expanded: boolean = false;
   @StorageLink('flypy_theme_mode') themeMode: string = 'auto';
+  @StorageLink('flypy_skin_id') @Watch('onSkinIdChange') skinId: string = 'danran';
   /** 按键音、震动与按键提示浮标默认关闭，由功能页开关运行时打开 */
   @StorageProp('flypy_sound_on') soundOn: boolean = false;
   @StorageProp('flypy_vibrate_on') vibrateOn: boolean = false;
@@ -154,10 +156,25 @@ struct KeyboardPanel {
   private soundPool?: media.SoundPool;
   private soundIds: Record<string, number> = {};
 
+  /** 配色皮肤（danran / xh）与日夜模式独立组合，淡然为默认 */
+  private applyPalette(): void {
+    const xh: boolean = this.skinId === 'xh';
+    this.palette = this.dark
+      ? (xh ? XH_NIGHT_PALETTE : NIGHT_PALETTE)
+      : (xh ? XH_DAY_PALETTE : DAY_PALETTE);
+    this.icons = this.dark
+      ? (xh ? XH_NIGHT_ICONS : NIGHT_ICONS)
+      : (xh ? XH_DAY_ICONS : DAY_ICONS);
+    console.warn(`[FlyPY] panel dark=${this.dark} skin=${this.skinId} palette=${this.palette.id}`);
+  }
+
   private onDarkChange(): void {
-    this.palette = this.dark ? NIGHT_PALETTE : DAY_PALETTE;
-    this.icons = this.dark ? NIGHT_ICONS : DAY_ICONS;
-    console.warn(`[FlyPY] panel dark=${this.dark} palette=${this.palette.id}`);
+    this.applyPalette();
+  }
+
+  private onSkinIdChange(): void {
+    this.applyPalette();
+    this.preloadSkinImages();
   }
 
   /** 换层时按需挂载目标层子树（已挂载层不重复创建、不销毁），清按下态防高亮残留 */
@@ -368,6 +385,11 @@ struct KeyboardPanel {
     return p.image === null && p.color.length > 0 ? p.color : '#00000000';
   }
 
+  /** 背景层图片名：非空时由调用方直接铺 Image，空串时回落纯色 */
+  private layerImageName(p: PaintSpec): string {
+    return p.image === null ? '' : p.image.name;
+  }
+
   /** 静态字面量映射：保证 hvigor 编译期收集全部皮肤 PNG 资源，避免动态拼接导致图标丢失 */
   private resourceOf(name: string): Resource {
     switch (name) {
@@ -424,6 +446,84 @@ struct KeyboardPanel {
       case 'vt_open_ye': return $r('app.media.vt_open_ye');
       case 'vt_urf': return $r('app.media.vt_urf');
       case 'vt_urf_ye': return $r('app.media.vt_urf_ye');
+      case 'xh_bar': return $r('app.media.xh_bar');
+      case 'xh_bar_ye': return $r('app.media.xh_bar_ye');
+      case 'xh_bdb': return $r('app.media.xh_bdb');
+      case 'xh_bdb_ax': return $r('app.media.xh_bdb_ax');
+      case 'xh_bdb_ax_ye': return $r('app.media.xh_bdb_ax_ye');
+      case 'xh_bdb_ye': return $r('app.media.xh_bdb_ye');
+      case 'xh_bg': return $r('app.media.xh_bg');
+      case 'xh_bg_ye': return $r('app.media.xh_bg_ye');
+      case 'xh_bj': return $r('app.media.xh_bj');
+      case 'xh_bj_ye': return $r('app.media.xh_bj_ye');
+      case 'xh_dxb': return $r('app.media.xh_dxb');
+      case 'xh_dxb_ax': return $r('app.media.xh_dxb_ax');
+      case 'xh_dxb_ax_ye': return $r('app.media.xh_dxb_ax_ye');
+      case 'xh_dxb_ye': return $r('app.media.xh_dxb_ye');
+      case 'xh_gnb': return $r('app.media.xh_gnb');
+      case 'xh_gnb_ax': return $r('app.media.xh_gnb_ax');
+      case 'xh_gnb_ax_ye': return $r('app.media.xh_gnb_ax_ye');
+      case 'xh_gnb_ye': return $r('app.media.xh_gnb_ye');
+      case 'xh_hcb': return $r('app.media.xh_hcb');
+      case 'xh_hcb_ax': return $r('app.media.xh_hcb_ax');
+      case 'xh_hcb_ax_ye': return $r('app.media.xh_hcb_ax_ye');
+      case 'xh_hcb_ye': return $r('app.media.xh_hcb_ye');
+      case 'xh_hsb': return $r('app.media.xh_hsb');
+      case 'xh_hsb_ax': return $r('app.media.xh_hsb_ax');
+      case 'xh_hsb_ax_ye': return $r('app.media.xh_hsb_ax_ye');
+      case 'xh_hsb_ye': return $r('app.media.xh_hsb_ye');
+      case 'xh_key': return $r('app.media.xh_key');
+      case 'xh_key_ax': return $r('app.media.xh_key_ax');
+      case 'xh_key_ax_ye': return $r('app.media.xh_key_ax_ye');
+      case 'xh_key_ye': return $r('app.media.xh_key_ye');
+      case 'xh_kgb': return $r('app.media.xh_kgb');
+      case 'xh_kgb_ax': return $r('app.media.xh_kgb_ax');
+      case 'xh_kgb_ax_ye': return $r('app.media.xh_kgb_ax_ye');
+      case 'xh_kgb_ye': return $r('app.media.xh_kgb_ye');
+      case 'xh_szb': return $r('app.media.xh_szb');
+      case 'xh_szb_ax': return $r('app.media.xh_szb_ax');
+      case 'xh_szb_ax_ye': return $r('app.media.xh_szb_ax_ye');
+      case 'xh_szb_ye': return $r('app.media.xh_szb_ye');
+      case 'xh_tb_caps': return $r('app.media.xh_tb_caps');
+      case 'xh_tb_caps_ye': return $r('app.media.xh_tb_caps_ye');
+      case 'xh_tb_dx': return $r('app.media.xh_tb_dx');
+      case 'xh_tb_dx_ye': return $r('app.media.xh_tb_dx_ye');
+      case 'xh_tb_dy': return $r('app.media.xh_tb_dy');
+      case 'xh_tb_dy_ye': return $r('app.media.xh_tb_dy_ye');
+      case 'xh_tb_en': return $r('app.media.xh_tb_en');
+      case 'xh_tb_en_ye': return $r('app.media.xh_tb_en_ye');
+      case 'xh_tb_esc': return $r('app.media.xh_tb_esc');
+      case 'xh_tb_esc_ye': return $r('app.media.xh_tb_esc_ye');
+      case 'xh_tb_fh': return $r('app.media.xh_tb_fh');
+      case 'xh_tb_fh_ye': return $r('app.media.xh_tb_fh_ye');
+      case 'xh_tb_hc': return $r('app.media.xh_tb_hc');
+      case 'xh_tb_hc_ye': return $r('app.media.xh_tb_hc_ye');
+      case 'xh_tb_hs': return $r('app.media.xh_tb_hs');
+      case 'xh_tb_hs_ye': return $r('app.media.xh_tb_hs_ye');
+      case 'xh_tb_kg': return $r('app.media.xh_tb_kg');
+      case 'xh_tb_kg_ye': return $r('app.media.xh_tb_kg_ye');
+      case 'xh_tb_kgyz': return $r('app.media.xh_tb_kgyz');
+      case 'xh_tb_kgyz_ye': return $r('app.media.xh_tb_kgyz_ye');
+      case 'xh_vt_back': return $r('app.media.xh_vt_back');
+      case 'xh_vt_back_ye': return $r('app.media.xh_vt_back_ye');
+      case 'xh_vt_clip': return $r('app.media.xh_vt_clip');
+      case 'xh_vt_clip_ye': return $r('app.media.xh_vt_clip_ye');
+      case 'xh_vt_cn': return $r('app.media.xh_vt_cn');
+      case 'xh_vt_cn_ye': return $r('app.media.xh_vt_cn_ye');
+      case 'xh_vt_day': return $r('app.media.xh_vt_day');
+      case 'xh_vt_day_ye': return $r('app.media.xh_vt_day_ye');
+      case 'xh_vt_emoji': return $r('app.media.xh_vt_emoji');
+      case 'xh_vt_emoji_ye': return $r('app.media.xh_vt_emoji_ye');
+      case 'xh_vt_en': return $r('app.media.xh_vt_en');
+      case 'xh_vt_en_ye': return $r('app.media.xh_vt_en_ye');
+      case 'xh_vt_hide': return $r('app.media.xh_vt_hide');
+      case 'xh_vt_hide_ye': return $r('app.media.xh_vt_hide_ye');
+      case 'xh_vt_logo': return $r('app.media.xh_vt_logo');
+      case 'xh_vt_logo_ye': return $r('app.media.xh_vt_logo_ye');
+      case 'xh_vt_open': return $r('app.media.xh_vt_open');
+      case 'xh_vt_open_ye': return $r('app.media.xh_vt_open_ye');
+      case 'xh_vt_urf': return $r('app.media.xh_vt_urf');
+      case 'xh_vt_urf_ye': return $r('app.media.xh_vt_urf_ye');
       default: return $r('app.media.bdb');
     }
   }
@@ -436,7 +536,21 @@ struct KeyboardPanel {
 
   /** 键盘创建时一次性把皮肤 .9 背景与前景图标解码进内存，消除切层/切主题时的 Image 异步解码闪帧 */
   private preloadSkinImages(): void {
-    const names: string[] = [
+      const xhNames: string[] = [
+      'xh_bar', 'xh_bar_ye', 'xh_bdb', 'xh_bdb_ax', 'xh_bdb_ax_ye', 'xh_bdb_ye', 'xh_bg',
+      'xh_bg_ye', 'xh_bj', 'xh_bj_ye', 'xh_dxb', 'xh_dxb_ax', 'xh_dxb_ax_ye', 'xh_dxb_ye',
+      'xh_gnb', 'xh_gnb_ax', 'xh_gnb_ax_ye', 'xh_gnb_ye', 'xh_hcb', 'xh_hcb_ax', 'xh_hcb_ax_ye',
+      'xh_hcb_ye', 'xh_hsb', 'xh_hsb_ax', 'xh_hsb_ax_ye', 'xh_hsb_ye', 'xh_key', 'xh_key_ax',
+      'xh_key_ax_ye', 'xh_key_ye', 'xh_kgb', 'xh_kgb_ax', 'xh_kgb_ax_ye', 'xh_kgb_ye', 'xh_szb',
+      'xh_szb_ax', 'xh_szb_ax_ye', 'xh_szb_ye', 'xh_tb_caps', 'xh_tb_caps_ye', 'xh_tb_dx', 'xh_tb_dx_ye',
+      'xh_tb_dy', 'xh_tb_dy_ye', 'xh_tb_en', 'xh_tb_en_ye', 'xh_tb_esc', 'xh_tb_esc_ye', 'xh_tb_fh',
+      'xh_tb_fh_ye', 'xh_tb_hc', 'xh_tb_hc_ye', 'xh_tb_hs', 'xh_tb_hs_ye', 'xh_tb_kg', 'xh_tb_kg_ye',
+      'xh_tb_kgyz', 'xh_tb_kgyz_ye', 'xh_vt_back', 'xh_vt_back_ye', 'xh_vt_clip', 'xh_vt_clip_ye', 'xh_vt_cn',
+      'xh_vt_cn_ye', 'xh_vt_day', 'xh_vt_day_ye', 'xh_vt_emoji', 'xh_vt_emoji_ye', 'xh_vt_en', 'xh_vt_en_ye',
+      'xh_vt_hide', 'xh_vt_hide_ye', 'xh_vt_logo', 'xh_vt_logo_ye', 'xh_vt_open', 'xh_vt_open_ye', 'xh_vt_urf',
+      'xh_vt_urf_ye'
+      ];
+      const names: string[] = this.skinId === 'xh' ? xhNames : [
       'bdb', 'bdb_ax', 'bdb_ax_ye', 'bdb_ye', 'gnb', 'gnb_ax', 'gnb_ax_ye', 'gnb_ye',
       'hcb', 'hcb_ax', 'hcb_ye', 'key', 'key_ax', 'kgb', 'kgb_ax', 'kgb_ax_ye', 'kgb_ye',
       'tb_caps', 'tb_caps_ye', 'tb_dx', 'tb_dx_ye', 'tb_dy', 'tb_dy_ye', 'tb_en', 'tb_en_ye',
@@ -444,7 +558,7 @@ struct KeyboardPanel {
       'tb_kg', 'tb_kg_ye', 'tb_kgyz', 'tb_kgyz_ye', 'vt_back', 'vt_back_ye', 'vt_clip',
       'vt_clip_ye', 'vt_cn', 'vt_cn_ye', 'vt_day', 'vt_day_ye', 'vt_en', 'vt_en_ye',
       'vt_hide', 'vt_hide_ye', 'vt_open', 'vt_open_ye', 'vt_urf', 'vt_urf_ye'
-    ];
+      ];
     try {
       const ctx = getContext(this) as common.ExtensionContext;
       const rm = ctx.resourceManager;
@@ -1004,14 +1118,14 @@ struct KeyboardPanel {
       return;
     }
     if (this.funcMenu === 'skin') {
-      if (label === '淡然 · 日') {
-        this.themeMode = 'day';
-        this.dark = false;
-        WindCoreBridge.getInstance().saveFunctionState('flypy_theme_mode', 'day');
-      } else if (label === '淡然 · 夜') {
-        this.themeMode = 'night';
-        this.dark = true;
-        WindCoreBridge.getInstance().saveFunctionState('flypy_theme_mode', 'night');
+      const bridge = WindCoreBridge.getInstance();
+      if (label === '淡然 · 日' || label === '淡然 · 夜' ||
+        label === '小鹤 · 日' || label === '小鹤 · 夜') {
+        this.skinId = label.startsWith('小鹤') ? 'xh' : 'danran';
+        this.themeMode = label.endsWith('夜') ? 'night' : 'day';
+        this.dark = this.themeMode === 'night';
+        bridge.saveFunctionState('flypy_skin_id', this.skinId);
+        bridge.saveFunctionState('flypy_theme_mode', this.themeMode);
       } else if (label === '跟随系统') {
         this.resetThemeAuto();
       }
@@ -1251,6 +1365,14 @@ struct KeyboardPanel {
     return text.length > 2 ? 11 : 15;
   }
 
+  /** 上标右内边距：逗号/句号键上标往键心收一点，避免贴边 */
+  private hintRightPad($$: PressedState): number {
+    if ($$.layer === 'num') {
+      return 14;
+    }
+    return $$.key.id === 'period' || $$.key.id === 'comma' ? 18 : 8;
+  }
+
   /** shift 前景按状态取：有候选清屏 > 大写锁定 > 英文首字母大写 > 常态 */
   private shiftIcon(): string {
     return this.shiftIconOf(this.chineseMode, this.shiftLocked, this.shiftOnce);
@@ -1400,7 +1522,7 @@ struct KeyboardPanel {
           }
           .width('100%')
           .justifyContent(FlexAlign.End)
-          .padding({ top: 7.5, right: $$.layer === 'num' ? 14 : 8 })
+          .padding({ top: 7.5, right: this.hintRightPad($$) })
         }
         .width('100%')
         .height('100%')
@@ -1601,8 +1723,10 @@ struct KeyboardPanel {
             .fontColor(this.paintColor(this.palette.candidateHintFg))
             .margin({ top: 4, bottom: 10 })
         } else {
-          this.menuOption('淡然 · 日', this.themeMode === 'day')
-          this.menuOption('淡然 · 夜', this.themeMode === 'night')
+          this.menuOption('淡然 · 日', this.skinId === 'danran' && this.themeMode === 'day')
+          this.menuOption('淡然 · 夜', this.skinId === 'danran' && this.themeMode === 'night')
+          this.menuOption('小鹤 · 日', this.skinId === 'xh' && this.themeMode === 'day')
+          this.menuOption('小鹤 · 夜', this.skinId === 'xh' && this.themeMode === 'night')
           this.menuOption('跟随系统', this.themeMode === 'auto')
         }
         this.menuOption('返回功能页', false)
@@ -1614,7 +1738,7 @@ struct KeyboardPanel {
     .width('100%')
     .height('100%')
     .scrollable(ScrollDirection.Vertical)
-    .backgroundColor(this.paintColor(this.palette.layerTop))
+    .backgroundColor(this.paintColor(this.palette.layerBase))
   }
 
   @Builder
@@ -2272,19 +2396,18 @@ struct KeyboardPanel {
   @Builder
   private keyArea() {
     Stack() {
-      // 三层背景直接读 @State palette：@Builder 按值传参不会随 palette 切换刷新（夜间曾残留日间底色）
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.paintColor(this.palette.layerBase))
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.paintColor(this.palette.layerMiddle))
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.paintColor(this.palette.layerTop))
+      // 顶层键盘区背景图直接读 @State palette（bg/bar 在最外层铺满全高，这里从键区顶部铺下来）
+      if (this.layerImageName(this.palette.layerTop).length > 0) {
+        Image(this.imageSrcOf(this.layerImageName(this.palette.layerTop)))
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Fill)
+      } else {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.paintColor(this.palette.layerTop))
+      }
       if (this.expanded) {
         this.expandedView()
       } else if (this.activeLayer === 'clip') {
@@ -2462,16 +2585,29 @@ struct KeyboardPanel {
     Column() {
       // 浮动候选窗态彻底隐藏固定候选窗（主面板同步减去 topHeight，按键尺寸与位置不变）；
       // 直通候选临时露出顶栏以点回固定；候选展开态隐藏顶栏，整块面板交给展开候选/键盘区
-      if (this.funcReady && !this.expanded &&
-        (!this.floating || this.isDirectCommandCandidates())) {
-        this.topBar()
+      Stack() {
+        Image(this.imageSrcOf(this.layerImageName(this.palette.layerBase)))
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Fill)
+        Image(this.imageSrcOf(this.layerImageName(this.palette.layerMiddle)))
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Fill)
+        Column() {
+          if (this.funcReady && !this.expanded &&
+            (!this.floating || this.isDirectCommandCandidates())) {
+            this.topBar()
+          }
+          this.keyArea()
+          if (!this.isPhone) {
+            this.bottomBar()
+          }
+        }
+        .width('100%')
       }
-      this.keyArea()
-      if (!this.isPhone) {
-        this.bottomBar()
-      }
+      .width('100%')
     }
     .width('100%')
-    .backgroundColor(this.paintColor(this.palette.layerBase))
   }
 }
