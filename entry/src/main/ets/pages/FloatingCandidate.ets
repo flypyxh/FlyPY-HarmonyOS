@@ -3,6 +3,9 @@ import { inputMethodEngine } from '@kit.IMEKit';
 import { FloatingWindowMetrics, floatingWindowMetrics, FlypyCandidateItem, FlypyFrame, WindCoreBridge } from '../inputmethod/WindCoreBridge';
 import { DAY_PALETTE, NIGHT_PALETTE, PaintSpec, PaletteDef } from './SkinPalette';
 
+/** 浮窗跟随光标时整体右移的量（vp）：居中压在光标上会挡住输入点，略偏右更不挡字。 */
+const FOLLOW_SHIFT_VP: number = 10;
+
 const EMPTY_FRAME: FlypyFrame = {
   preedit: '',
   modeLabel: '',
@@ -75,7 +78,7 @@ struct FloatingCandidate {
         const cy = Number(parts[1]);
         const ch = Number(parts[2]);
         if (!isNaN(cx) && !isNaN(cy) && !isNaN(ch)) {
-          x = Math.max(0, Math.min(cx - Math.round(m.w / 2), disp.width - m.w));
+          x = Math.max(0, Math.min(cx - Math.round(m.w / 2) + Math.round(FOLLOW_SHIFT_VP * density), disp.width - m.w));
           const above = cy - m.h - Math.round(8 * density);
           const below = cy + ch + Math.round(8 * density);
           y = this.isPhone
@@ -210,8 +213,8 @@ struct FloatingCandidate {
             this.candidateItem(item, idx)
           }
           .width('100%')
-          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-          .margin({ bottom: 4 })
+          .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+          .margin({ bottom: 2 })
         }, (item: FlypyCandidateItem) => item.index.toString() + '_' + item.text + '_' + item.comment)
       } else {
         Row() {

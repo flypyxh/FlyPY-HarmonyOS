@@ -101,9 +101,10 @@ export function floatingWindowMetrics(
   }
   const w: number = Math.round(Math.max(96, Math.min(280, contentVp + padVp)) * density);
   const lines: number = Math.min(count, 5);
+  // 行步进 28vp = 候选字行高约 22 + 行内上下 padding 2×2 + 行底 margin 2；横排单行 34vp。
   const h: number = Math.round((vertical
-    ? (preeditVp > 0 ? 24 : 6) + lines * 32 + 6
-    : 38) * density);
+    ? (preeditVp > 0 ? 22 : 4) + lines * 28 + 4
+    : 34) * density);
   return { w: w, h: h, vertical: vertical };
 }
 
