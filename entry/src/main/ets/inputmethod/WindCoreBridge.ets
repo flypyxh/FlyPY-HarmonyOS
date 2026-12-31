@@ -377,7 +377,8 @@ export class WindCoreBridge {
    * 直通动作（oqf/ovj/owm 等 SchemaSet/ConfigSet 类）执行期间的一次性视觉抑制。
    * 核心重载会发 hide_candidates，安卓版对此只在 UI 层清空候选条、不收起键盘；
    * 鸿蒙浮动候选窗若跟着 panel.hide()→show()，就会出现「隐藏再弹起」的抽搐。
-   * 本标志仅在直通动作窗口内保留候选视觉，核心编码与配置重载照常执行。
+   * 本标志仅在直通动作窗口内抑制核心迟到事件（含 hide_candidates），
+   * 候选视觉由 applyHarmonyActions 主动清空，核心编码与配置重载照常执行。
    */
   private static directHold: boolean = false;
 
@@ -984,8 +985,10 @@ export class WindCoreBridge {
         }
       }
     }
-    // 直通动作期间核心编码照常消费，但保留浮窗候选视觉，避免 hide→show 抽搐
-    this.clearCode(preeditLength, true);
+    // 直通动作生效后核心编码照常消费，并主动清掉本轮编码与候选显示（候选即时清屏）；
+    // 随后核心迟到的 candidates/hide_candidates 仍由 directHold 抑制，
+    // FloatingCandidate.syncPanel 也不收浮窗，因此不会出现「收敛再弹出」抽搐。
+    this.clearCode(preeditLength, false);
     if (needReload) {
       this.runCommandResult('ConfigReloadAsync');
     }
