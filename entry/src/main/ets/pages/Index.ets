@@ -1,6 +1,7 @@
 import { common, Want, bundleManager } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { pasteboard, BusinessError } from '@kit.BasicServicesKit';
+import { inputMethod } from '@kit.IMEKit';
 import {
   SETTING_GROUPS, SETTING_ITEMS, SettingGroup, SettingItem, SettingOption
 } from '../settings/settings_manifest';
@@ -28,11 +29,36 @@ struct Index {
   @State clipItems: string[] = [];
   @State versionName: string = '';
   @State pasteboardNote: string = '授权状态请在系统设置中核对';
+  @State imeEnabled: boolean = false;
+  @State imeCurrent: boolean = false;
+  @State imeGuideNote: string = '';
 
   private store: SettingsStore = SettingsStore.getInstance();
+  private static readonly IME_BUNDLE: string = 'cc.flypy.hime';
 
   aboutToAppear(): void {
     this.reload();
+    this.refreshImeState();
+    try {
+      inputMethod.getSetting().on('imeChange', (prop: inputMethod.InputMethodProperty) => {
+        this.imeCurrent = prop.name === Index.IME_BUNDLE;
+        this.refreshImeState();
+      });
+    } catch (err) {
+      console.error(`[FlyPY] settings subscribe imeChange failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  aboutToDisappear(): void {
+    try {
+      inputMethod.getSetting().off('imeChange');
+    } catch (err) {
+      console.error(`[FlyPY] settings unsubscribe imeChange failed: ${JSON.stringify(err)}`);
+    }
+  }
+
+  onPageShow(): void {
+    this.refreshImeState();
   }
 
   private async reload(): Promise<void> {
@@ -235,6 +261,90 @@ struct Index {
     }
   }
 
+  /** 实时检测「已启用」「当前输入法」两步状态，决定新装引导是否显示 */
+  private async refreshImeState(): Promise<void> {
+    try {
+      const enabled: Array<inputMethod.InputMethodProperty> =
+        await inputMethod.getSetting().getInputMethods(true);
+      this.imeEnabled = enabled.some((p: inputMethod.InputMethodProperty) =>
+        p.name === Index.IME_BUNDLE);
+    } catch (err) {
+      console.error(`[FlyPY] settings getInputMethods failed: ${JSON.stringify(err)}`);
+    }
+    try {
+      const cur: inputMethod.InputMethodProperty = inputMethod.getCurrentInputMethod();
+      this.imeCurrent = cur !== undefined && cur.name === Index.IME_BUNDLE;
+    } catch (err) {
+      console.error(`[FlyPY] settings getCurrentInputMethod failed: ${JSON.stringify(err)}`);
+    }
+    if (!this.imeEnabled) {
+      this.imeGuideNote = '第 1 步：在系统「输入法」中启用小鹤音形';
+    } else if (!this.imeCurrent) {
+      this.imeGuideNote = '第 2 步：将当前输入法切换为小鹤音形';
+    } else {
+      this.imeGuideNote = '小鹤音形已启用并处于当前输入法';
+    }
+    console.info(`[FlyPY] settings imeState enabled=${this.imeEnabled} current=${this.imeCurrent}`);
+  }
+
+  /** 引导第 1 步：拉起系统输入法设置页（优先由输入法框架返回 Ability，失败回退固定 uri） */
+  private openImeConfigPage(): void {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const elem = inputMethod.getSystemInputMethodConfigAbility();
+      const want: Want = {
+        bundleName: elem.bundleName,
+        moduleName: elem.moduleName,
+        abilityName: elem.abilityName
+      };
+      ctx.startAbility(want).then(() => {
+        console.info('[FlyPY] settings openImeConfigPage ok');
+      }).catch((err: BusinessError) => {
+        console.error(`[FlyPY] settings openImeConfigPage failed code=${err.code}`);
+        this.openImeConfigFallback();
+      });
+    } catch (err) {
+      console.error(`[FlyPY] settings openImeConfigPage threw: ${JSON.stringify(err)}`);
+      this.openImeConfigFallback();
+    }
+  }
+
+  private openImeConfigFallback(): void {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const want: Want = {
+        bundleName: 'com.huawei.hmos.settings',
+        abilityName: 'com.huawei.hmos.settings.MainAbility',
+        uri: 'set_input'
+      };
+      ctx.startAbility(want).then(() => {
+        console.info('[FlyPY] settings openImeConfigFallback ok');
+      }).catch((err: BusinessError) => {
+        console.error(`[FlyPY] settings openImeConfigFallback failed code=${err.code}`);
+        this.toast('请到系统设置 > 输入法中启用');
+      });
+    } catch (err) {
+      console.error(`[FlyPY] settings openImeConfigFallback threw: ${JSON.stringify(err)}`);
+      this.toast('请到系统设置 > 输入法中启用');
+    }
+  }
+
+  /** 引导第 2 步：拉起系统输入法选择弹窗；失败时回退到系统输入法设置页 */
+  private showImePicker(): void {
+    try {
+      inputMethod.getSetting().displayOptionalInputMethod().then(() => {
+        console.info('[FlyPY] settings showImePicker ok');
+        this.refreshImeState();
+      }).catch((err: BusinessError) => {
+        console.error(`[FlyPY] settings showImePicker failed code=${err.code}`);
+        this.openImeConfigPage();
+      });
+    } catch (err) {
+      console.error(`[FlyPY] settings showImePicker threw: ${JSON.stringify(err)}`);
+      this.openImeConfigPage();
+    }
+  }
+
   build() {
     Column() {
       Row() {
@@ -249,6 +359,69 @@ struct Index {
 
       Scroll() {
         Column() {
+          if (!this.imeEnabled || !this.imeCurrent) {
+            Column() {
+              Text('新装引导 · 2 步启用小鹤音形')
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#1F2329')
+              Text(this.imeGuideNote)
+                .fontSize(11)
+                .fontColor('#8A94A6')
+                .margin({ top: 3, bottom: 10 })
+
+              Row() {
+                Text(this.imeEnabled ? '✓ 1. 已启用小鹤音形' : '1. 在系统输入法中启用小鹤音形')
+                  .fontSize(13)
+                  .fontColor(this.imeEnabled ? '#0A59F7' : '#1F2329')
+                  .layoutWeight(1)
+                if (!this.imeEnabled) {
+                  Button('去启用')
+                    .fontSize(12)
+                    .height(30)
+                    .padding({ left: 12, right: 12 })
+                    .backgroundColor('#0A59F7')
+                    .fontColor('#FFFFFF')
+                    .onClick(() => {
+                      this.openImeConfigPage();
+                    })
+                }
+              }
+              .width('100%')
+              .padding({ top: 8, bottom: 8 })
+              .justifyContent(FlexAlign.SpaceBetween)
+              .border({ width: { bottom: 0.5 }, color: '#EDF0F4' })
+
+              Row() {
+                Text(this.imeCurrent ? '✓ 2. 已切换为小鹤音形' : '2. 切换当前输入法为小鹤音形')
+                  .fontSize(13)
+                  .fontColor(this.imeCurrent ? '#0A59F7' : '#1F2329')
+                  .layoutWeight(1)
+                if (!this.imeCurrent) {
+                  Button('去切换')
+                    .fontSize(12)
+                    .height(30)
+                    .padding({ left: 12, right: 12 })
+                    .backgroundColor(this.imeEnabled ? '#0A59F7' : '#C9D2E0')
+                    .fontColor('#FFFFFF')
+                    .enabled(this.imeEnabled)
+                    .onClick(() => {
+                      this.showImePicker();
+                    })
+                }
+              }
+              .width('100%')
+              .padding({ top: 8, bottom: 2 })
+              .justifyContent(FlexAlign.SpaceBetween)
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 14, bottom: 12 })
+            .backgroundColor('#FFFFFF')
+            .borderRadius(12)
+            .margin({ bottom: 12 })
+            .alignItems(HorizontalAlign.Start)
+          }
+
           ForEach(SETTING_GROUPS, (g: SettingGroup) => {
             Column() {
               Text(g.label)
