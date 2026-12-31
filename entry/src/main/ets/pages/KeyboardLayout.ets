@@ -542,6 +542,7 @@ function buildSymbolRows(defs: string[][], prefix: string, pairs: string[]): Row
 /** 功能键盘页 4×4：符号在上、文字在下；symbol 填默认态，运行时按功能状态动态替换。
  *  列宽口径：5 个空白列与 4 个功能列交替排布（空白 12% ×5 + 功能 10% ×4 = 100%），
  *  两端及功能列之间均等留白，空白列透明且不响应点击。 */
+/** 功能键盘 4 列功能每列占 12.5%、5 列空白每列占 10%（均放大 2 倍取整数权重：25 / 20，比例不变）。 */
 function buildFunctionRows(): RowDef[] {
   const out: RowDef[] = [];
   for (let r = 0; r < FUNCTION_ROWS.length; r++) {
@@ -550,7 +551,7 @@ function buildFunctionRows(): RowDef[] {
       keys.push({
         id: 'func_gap_' + r.toString() + '_' + c.toString(),
         slot: 'function',
-        weight: 12,
+        weight: 20,
         label: '',
         hint: '',
         actions: {}
@@ -561,7 +562,7 @@ function buildFunctionRows(): RowDef[] {
         keys.push({
           id: 'func_' + r.toString() + '_' + c.toString(),
           slot: isBack ? 'function' : 'symbol',
-          weight: 10,
+          weight: 25,
           label: def.label,
           hint: def.symbol,
           actions: { tap: act('func', def.action, 0) }

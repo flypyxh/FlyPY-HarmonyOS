@@ -15,6 +15,13 @@ const EMPTY_FRAME: FlypyFrame = {
   totalPages: 1
 };
 
+interface CandidateBgSlice {
+  left: string;
+  right: string;
+  top: string;
+  bottom: string;
+}
+
 /** 跟随光标的浮动候选窗：挂在 STATUS_BAR 辅助面板上，编码与候选合体浮卡。 */
 @Entry
 @Component
@@ -41,13 +48,20 @@ struct FloatingCandidate {
     return p.image === null && p.color.length > 0 ? p.color : '#00000000';
   }
 
-  /** 浮窗表面色：淡然用皮肤底色；小鹤皮肤底色透明时补半透明卡片底，配合阴影与描边显出立体感 */
-  private candidateSurfaceColor(): string {
-    const bg: string = this.paintColor(this.palette.candidateBg);
-    if (bg !== '#00000000') {
-      return bg;
+  /** 浮窗底图：选用 kgb（横向长条圆角卡片、自带立体阴影），按皮肤与日夜取对应资源 */
+  private candidateBgResource(): Resource {
+    const xh: boolean = this.palette.candidateBg.color.length === 0;
+    if (xh) {
+      return this.dark ? $r('app.media.xh_kgb_ye') : $r('app.media.xh_kgb');
     }
-    return this.dark ? '#E82A2D35' : '#E8F5F7FA';
+    return this.dark ? $r('app.media.kgb_ye') : $r('app.media.kgb');
+  }
+
+  /** kgb 九宫格固定角，与键盘面板同口径；小鹤图 410×164，淡然图 416×164 */
+  private candidateBgSlice(): CandidateBgSlice {
+    const xh: boolean = this.palette.candidateBg.color.length === 0;
+    const v: string = xh ? '175px' : '178px';
+    return { left: v, right: v, top: '47px', bottom: '47px' };
   }
 
   /** 只有正在输入（编码/候选/引导态）时才需要露出浮窗 */
@@ -213,7 +227,13 @@ struct FloatingCandidate {
   }
 
   build() {
-    Column() {
+    Stack() {
+      Image(this.candidateBgResource())
+        .width('100%')
+        .height('100%')
+        .objectFit(ImageFit.Fill)
+        .resizable({ slice: this.candidateBgSlice() })
+      Column() {
       if (this.metrics().vertical) {
         // 超过两个候选改竖排：编码单独占首行，候选逐行排列（最多 5 条）
         this.preeditLine()
@@ -247,18 +267,12 @@ struct FloatingCandidate {
         .height('100%')
         .alignItems(VerticalAlign.Center)
       }
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ left: 4, right: 4, top: 2, bottom: 2 })
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.candidateSurfaceColor())
-    .borderRadius(14)
-    .border({ width: 1, color: this.dark ? '#33FFFFFF' : '#408896A8' })
-    .shadow({
-      radius: 14,
-      color: this.dark ? '#99000000' : '#44000000',
-      offsetX: 0,
-      offsetY: 5
-    })
-    .padding({ left: 4, right: 4, top: 2, bottom: 2 })
   }
 }
