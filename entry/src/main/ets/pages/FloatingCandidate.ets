@@ -48,16 +48,16 @@ struct FloatingCandidate {
     return p.image === null && p.color.length > 0 ? p.color : '#00000000';
   }
 
-  /** 浮窗底图：选用 kgb（横向长条圆角卡片、自带立体阴影），按皮肤与日夜取对应资源 */
+  /** 浮窗底图：小圆角（14px）专用浮卡，保留 kgb 立体阴影与描边，按皮肤与日夜取对应资源 */
   private candidateBgResource(): Resource {
     const xh: boolean = this.palette.candidateBg.color.length === 0;
     if (xh) {
-      return this.dark ? $r('app.media.xh_kgb_ye') : $r('app.media.xh_kgb');
+      return this.dark ? $r('app.media.float_xh_kgb_ye') : $r('app.media.float_xh_kgb');
     }
-    return this.dark ? $r('app.media.kgb_ye') : $r('app.media.kgb');
+    return this.dark ? $r('app.media.float_kgb_ye') : $r('app.media.float_kgb');
   }
 
-  /** kgb 九宫格固定角，与键盘面板同口径；小鹤图 410×164，淡然图 416×164 */
+  /** 浮窗专用底图九宫格固定角，尺寸同 kgb（小鹤 410×164，淡然 416×164），圆角 14px 落在固定角内 */
   private candidateBgSlice(): CandidateBgSlice {
     const xh: boolean = this.palette.candidateBg.color.length === 0;
     const v: string = xh ? '175px' : '178px';
@@ -126,9 +126,19 @@ struct FloatingCandidate {
       this.lastVisible = false;
       return;
     }
-    // 对齐清风安卓版：直通动作期间核心重载发的 hide_candidates 不收起浮窗，避免隐藏再弹起
+    // 对齐清风安卓版：直通动作生效后本轮编码与候选已清空，浮窗按空态立即收起，
+    // 避免留下空白窗口；但 directHold 期间迟到的旧编码 candidates 不能再把浮窗弹出，
+    // 以此杜绝「收敛再弹出」抽搐。
     if (WindCoreBridge.isDirectHold()) {
-      console.info('[FlyPY] floating panel hide suppressed during direct action');
+      const directVisible: boolean = this.floating && !this.expanded &&
+        !this.isDirectCommand() && this.hasInput();
+      if (!directVisible && this.lastVisible) {
+        this.lastVisible = false;
+        panel.hide()
+          .catch((err: Object): void => {
+            console.error(`[FlyPY] floating panel hide failed during direct action: ${JSON.stringify(err)}`);
+          });
+      }
       return;
     }
     this.lastDirect = this.isDirectCommand();
@@ -178,15 +188,15 @@ struct FloatingCandidate {
   private candidateItem(item: FlypyCandidateItem, idx: number): void {
     Row() {
       Text((idx + 1).toString())
-        .fontSize(11)
+        .fontSize(12)
         .fontColor(this.paintColor(this.palette.candidateHintFg))
         .margin({ right: 3 })
       Text(item.text)
-        .fontSize(16)
+        .fontSize(18)
         .fontColor(this.paintColor(idx === 0 ? this.palette.candidateFirstFg : this.palette.candidateFg))
       if (item.comment.length > 0) {
         Text(item.comment)
-          .fontSize(11)
+          .fontSize(12)
           .fontColor(this.paintColor(this.palette.candidateHintFg))
           .margin({ left: 3 })
       }
@@ -201,9 +211,9 @@ struct FloatingCandidate {
   private preeditLine(): void {
     if (!this.embed && (this.frame.preedit.length > 0 || this.convenienceGuide)) {
       Text(this.frame.preedit.length > 0 ? this.frame.preedit : (this.convenienceGuide ? "'" : ''))
-        .fontSize(13)
+        .fontSize(15)
         .fontColor(this.paintColor(this.palette.preeditFg))
-        .margin({ left: 8, right: 6 })
+        .margin({ left: 8, right: 8 })
     }
   }
 
@@ -211,11 +221,11 @@ struct FloatingCandidate {
   private guideItem(): void {
     Row() {
       Text('1')
-        .fontSize(11)
+        .fontSize(12)
         .fontColor(this.paintColor(this.palette.candidateHintFg))
         .margin({ right: 3 })
       Text('=')
-        .fontSize(16)
+        .fontSize(18)
         .fontColor(this.paintColor(this.palette.candidateFirstFg))
     }
     .alignItems(VerticalAlign.Center)

@@ -56,15 +56,15 @@ function estimateTextVp(text: string, fontSize: number): number {
   return w;
 }
 
-/** 单条候选在浮窗中的横向占位 vp：序号 + 词条 + 注释 */
+/** 单条候选在浮窗中的横向占位 vp：序号 12vp + 词条 18vp + 注释 12vp */
 function estimateItemVp(item: FlypyCandidateItem): number {
-  const seq: number = estimateTextVp((item.index + 1).toString(), 11) + 3;
-  const body: number = estimateTextVp(item.text, 16);
-  const comment: number = item.comment.length > 0 ? estimateTextVp(item.comment, 11) + 3 : 0;
+  const seq: number = estimateTextVp((item.index + 1).toString(), 12) + 3;
+  const body: number = estimateTextVp(item.text, 18);
+  const comment: number = item.comment.length > 0 ? estimateTextVp(item.comment, 12) + 3 : 0;
   return seq + body + comment;
 }
 
-/** 浮动候选窗尺寸：宽度随候选实际内容伸缩；横排两候选留 14vp 间距，超过两个改竖排 */
+/** 浮动候选窗尺寸：宽度随候选实际内容伸缩；横排两候选留 16vp 间距，超过两个改竖排 */
 export function floatingWindowMetrics(
   density: number,
   candidates: FlypyCandidateItem[],
@@ -74,11 +74,11 @@ export function floatingWindowMetrics(
 ): FloatingWindowMetrics {
   const count: number = candidates.length;
   const vertical: boolean = count > 2;
-  const gapVp: number = 14;
-  const padVp: number = 16;
+  const gapVp: number = 16;
+  const padVp: number = 18;
   const shown: FlypyCandidateItem[] = candidates.slice(0, vertical ? 5 : 2);
   const preeditVp: number = (!embed && (preedit.length > 0 || guide))
-    ? estimateTextVp(preedit.length > 0 ? preedit : (guide ? "'" : ''), 13) + 14 : 0;
+    ? estimateTextVp(preedit.length > 0 ? preedit : (guide ? "'" : ''), 15) + 16 : 0;
   let contentVp: number = 0;
   if (vertical) {
     let maxItem: number = 0;
@@ -95,16 +95,16 @@ export function floatingWindowMetrics(
       sum += gapVp * (shown.length - 1);
     }
     if (guide && count === 0) {
-      sum = Math.max(sum, estimateTextVp('1=', 16) + 10);
+      sum = Math.max(sum, estimateTextVp('1=', 18) + 12);
     }
     contentVp = sum + preeditVp + (preeditVp > 0 ? 6 : 0);
   }
-  const w: number = Math.round(Math.max(96, Math.min(280, contentVp + padVp)) * density);
+  const w: number = Math.round(Math.max(96, Math.min(320, contentVp + padVp)) * density);
   const lines: number = Math.min(count, 5);
-  // 行步进 28vp = 候选字行高约 22 + 行内上下 padding 2×2 + 行底 margin 2；横排单行 34vp。
+  // 行步进 32vp = 候选字行高约 25 + 行内上下 padding 2×2 + 行底 margin 2；横排单行 38vp。
   const h: number = Math.round((vertical
-    ? (preeditVp > 0 ? 22 : 4) + lines * 28 + 4
-    : 34) * density);
+    ? (preeditVp > 0 ? 25 : 4) + lines * 32 + 4
+    : 38) * density);
   return { w: w, h: h, vertical: vertical };
 }
 
