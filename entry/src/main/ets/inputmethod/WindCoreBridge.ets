@@ -1189,6 +1189,108 @@ export class WindCoreBridge {
     });
   }
 
+  /** 从功能键盘「设置」键拉起独立设置页（EntryAbility） */
+  openSettingsPage(): void {
+    const ctx: InputMethodExtensionContext | undefined = this.appContext;
+    if (ctx === undefined) {
+      console.error('[FlyPY] openSettingsPage: no context');
+      return;
+    }
+    const want: Want = { bundleName: 'cc.flypy.hime', abilityName: 'EntryAbility' };
+    ctx.startAbility(want).then(() => {
+      console.info('[FlyPY] openSettingsPage ok');
+    }).catch((err: BusinessError) => {
+      console.error(`[FlyPY] openSettingsPage failed code=${err.code} msg=${err.message}`);
+    });
+  }
+
+  /** 设置页写入 preferences 后，在键盘面板出现时同步差异到 AppStorage 与核心，保证跨进程一致 */
+  async syncSettingsOnResume(): Promise<void> {
+    if (this.appContext === undefined || AppStorage.get<boolean>('flypy_func_ready') !== true) {
+      return;
+    }
+    try {
+      const funcPrefs = await preferences.getPreferences(this.appContext as Context, { name: FUNC_STORE_NAME });
+      const raw = await funcPrefs.get(FUNC_STATE_KEY, '{}') as string;
+      const st = JSON.parse(raw) as Record<string, boolean | string>;
+      const cmds: string[] = [];
+      const s2t = st['flypy_s2t_on'];
+      if (typeof s2t === 'boolean' && (AppStorage.get<boolean>('flypy_s2t_on') ?? false) !== s2t) {
+        AppStorage.setOrCreate<boolean>('flypy_s2t_on', s2t);
+        cmds.push('ToggleS2t');
+      }
+      const width = st['flypy_full_width'];
+      if (typeof width === 'boolean' && (AppStorage.get<boolean>('flypy_full_width') ?? false) !== width) {
+        AppStorage.setOrCreate<boolean>('flypy_full_width', width);
+        cmds.push('ToggleWidth');
+      }
+      const punct = st['flypy_chinese_punct'];
+      if (typeof punct === 'boolean' && (AppStorage.get<boolean>('flypy_chinese_punct') ?? true) !== punct) {
+        AppStorage.setOrCreate<boolean>('flypy_chinese_punct', punct);
+        cmds.push('TogglePunct');
+      }
+      const split = st['flypy_split_on'];
+      if (typeof split === 'boolean' && (AppStorage.get<boolean>('flypy_split_on') ?? false) !== split) {
+        AppStorage.setOrCreate<boolean>('flypy_split_on', split);
+        cmds.push('SchemaSet:engine.codetable.split_input=' + split);
+      }
+      const dual = st['flypy_dual_lookup_on'];
+      if (typeof dual === 'boolean' && (AppStorage.get<boolean>('flypy_dual_lookup_on') ?? true) !== dual) {
+        AppStorage.setOrCreate<boolean>('flypy_dual_lookup_on', dual);
+        cmds.push('ConfigSet:input.dual_lookup.enable=' + dual);
+      }
+      const level = st['flypy_func_level'];
+      if (typeof level === 'string' && (AppStorage.get<string>('flypy_func_level') ?? 'beginner') !== level) {
+        AppStorage.setOrCreate<string>('flypy_func_level', level);
+        if (level === 'beginner') {
+          cmds.push('SchemaDictSet:qmc=on,qmz=on,upz=on');
+        } else if (level === 'normal') {
+          cmds.push('SchemaDictSet:qmc=on,qmz=off,upz=off');
+        } else if (level === 'expert') {
+          cmds.push('SchemaDictSet:qmc=off,qmz=off,upz=off');
+        }
+      }
+      const skin = st['flypy_skin_id'];
+      if ((skin === 'danran' || skin === 'xh') && AppStorage.get<string>('flypy_skin_id') !== skin) {
+        AppStorage.setOrCreate<string>('flypy_skin_id', skin);
+      }
+      const theme = st['flypy_theme_mode'];
+      if ((theme === 'day' || theme === 'night' || theme === 'auto') &&
+          AppStorage.get<string>('flypy_theme_mode') !== theme) {
+        AppStorage.setOrCreate<string>('flypy_theme_mode', theme);
+      }
+      const uiKeys: string[] = ['flypy_sound_on', 'flypy_vibrate_on', 'flypy_pop_on', 'flypy_clip_auto_on'];
+      for (let i = 0; i < uiKeys.length; i++) {
+        const v = st[uiKeys[i]];
+        if (typeof v === 'boolean') {
+          AppStorage.setOrCreate<boolean>(uiKeys[i], v);
+        }
+      }
+      const floating = st['flypy_floating'];
+      if (typeof floating === 'boolean' &&
+          (AppStorage.get<boolean>('flypy_floating') ?? false) !== floating) {
+        this.setFloatingMode(floating);
+      }
+      for (let i = 0; i < cmds.length; i++) {
+        console.info(`[FlyPY] settings sync -> ${this.runCommandResult(cmds[i])}`);
+      }
+      const clipPrefs = await preferences.getPreferences(this.appContext as Context, { name: CLIP_STORE_NAME });
+      const clipRaw = await clipPrefs.get(CLIP_STORE_KEY, '[]') as string;
+      const parsed = JSON.parse(clipRaw) as string[];
+      const clean: string[] = [];
+      for (let i = 0; i < parsed.length && clean.length < CLIP_MAX_ITEMS; i++) {
+        if (typeof parsed[i] === 'string' && parsed[i].length > 0) {
+          clean.push(parsed[i]);
+        }
+      }
+      this.clipItems = clean;
+      AppStorage.setOrCreate<string[]>('flypy_clipboard_items', clean.slice());
+      console.info(`[FlyPY] settings sync done cmds=${cmds.length} clip=${clean.length}`);
+    } catch (err) {
+      console.error(`[FlyPY] settings sync failed: ${JSON.stringify(err)}`);
+    }
+  }
+
   /** 直通命令实测入口：返回 core 原始结果字符串 */
   runCommandResult(cmd: string): string {
     if (this.core === undefined) {
@@ -1672,6 +1774,11 @@ export class WindCoreBridge {
    * 触发点：进程启动、输入焦点绑定、下滑 x 打开剪贴板面板。
    */
   captureSystemClipboard(reason: string): void {
+    // 设置页「自动收录系统剪贴板」开关：关闭后停止自动采集（面板内手工「存入」仍可用）
+    const autoOn: boolean = AppStorage.get<boolean>('flypy_clip_auto_on') ?? true;
+    if (!autoOn) {
+      return;
+    }
     let changeCount: number = -1;
     // 打开面板属于用户主动读取，强制采一次（addClipboardItem 自带去重置顶）；
     // 启动/聚焦按变更计数节流，避免每次聚焦都读剪贴板。
@@ -1731,7 +1838,8 @@ export class WindCoreBridge {
       const boolKeys: string[] = [
         'flypy_s2t_on', 'flypy_full_width', 'flypy_chinese_punct',
         'flypy_split_on', 'flypy_dual_lookup_on', 'flypy_floating',
-        'flypy_sound_on', 'flypy_vibrate_on', 'flypy_pop_on'
+        'flypy_sound_on', 'flypy_vibrate_on', 'flypy_pop_on',
+        'flypy_clip_auto_on'
       ];
       for (let i = 0; i < boolKeys.length; i++) {
         const v = st[boolKeys[i]];

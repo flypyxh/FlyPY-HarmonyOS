@@ -226,6 +226,10 @@ struct KeyboardPanel {
     if (AppStorage.get<boolean>('flypy_pop_on') === undefined) {
       AppStorage.setOrCreate<boolean>('flypy_pop_on', false);
     }
+    if (AppStorage.get<boolean>('flypy_clip_auto_on') === undefined) {
+      AppStorage.setOrCreate<boolean>('flypy_clip_auto_on', true);
+    }
+    WindCoreBridge.getInstance().syncSettingsOnResume();
     this.onDarkChange();
     if (this.autoNum) {
       this.switchLayer('num');
@@ -1125,7 +1129,7 @@ struct KeyboardPanel {
         this.switchLayer('letter');
         break;
       case 'settings':
-        this.feedback('设置未适配');
+        bridge.openSettingsPage();
         break;
       default:
         break;
