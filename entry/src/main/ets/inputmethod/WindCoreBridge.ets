@@ -1415,7 +1415,7 @@ export class WindCoreBridge {
         console.info(`[FlyPY] lineInfo getForward async ok len=${before.length}`);
       } catch (err2) {
         console.error(`[FlyPY] lineInfo getForward failed: ${JSON.stringify(err2)}`);
-        throw err2;
+        throw new Error('getForward async failed');
       }
     }
     let after: string = '';
@@ -1429,7 +1429,7 @@ export class WindCoreBridge {
         console.info(`[FlyPY] lineInfo getBackward async ok len=${after.length}`);
       } catch (err2) {
         console.error(`[FlyPY] lineInfo getBackward failed: ${JSON.stringify(err2)}`);
-        throw err2;
+        throw new Error('getBackward async failed');
       }
     }
     let idx: number = -1;
@@ -1660,10 +1660,10 @@ export class WindCoreBridge {
    * 触发点：进程启动、输入焦点绑定、下滑 x 打开剪贴板面板。
    */
   captureSystemClipboard(reason: string): void {
+    let changeCount: number = -1;
     // 打开面板属于用户主动读取，强制采一次（addClipboardItem 自带去重置顶）；
     // 启动/聚焦按变更计数节流，避免每次聚焦都读剪贴板。
     if (reason !== 'open') {
-      let changeCount: number = -1;
       try {
         changeCount = pasteboard.getSystemPasteboard().getChangeCount();
       } catch (err) {
