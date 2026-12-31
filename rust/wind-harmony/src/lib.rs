@@ -601,6 +601,7 @@ pub unsafe extern "C" fn wind_harmony_run_command(
             let core = Arc::clone(core);
             let spawned = std::thread::Builder::new()
                 .name("flypy-cfg-reload".into())
+                .stack_size(8 * 1024 * 1024)
                 .spawn(move || {
                     let r = catch_unwind(AssertUnwindSafe(|| {
                         rust_hilog(2, "[cfg-reload-diag] flypy-cfg-reload thread enter before ReloadConfig");
