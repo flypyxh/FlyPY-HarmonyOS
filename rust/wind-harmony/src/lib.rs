@@ -1,690 +1,397 @@
-//! 鸿蒙绑定层：把 `wind_mobile::MobileCore` 投影成 C ABI（JSON 进出）。
-//!
-//! 与 Android 的 `rust/wind-android` 同构，只做三件事：
-//! 1. **类型投影**：核心 Rust 类型 → JSON 字符串（跨 C ABI / Node-API 的稳定形状）
-//! 2. **事件回调**：`MobileEventSink` → `extern "C"` 回调（泵线程调用，宿主须 post 到 UI 线程）
-//! 3. **产物形态**：`cdylib` 供 ArkTS Node-API 加载
-//!
-//! 输入法的实际行为全在 `wind-mobile`；这里不放任何输入逻辑。
-//! 首版不含同步（基础访问模式禁网络/剪贴板），同步留后续完整体验模式阶段。
+#include "wind_harmony.h"
+#include <hilog/log.h>
+#include <napi/native_api.h>
 
-use std::ffi::{CStr, CString, c_char, c_void};
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
-use std::sync::Arc;
+#include <cstdlib>
+#include <cstring>
+#include <string>
 
-use serde::Serialize;
-use wind_mobile::config_api::ConfigValue;
-use wind_mobile::{
-    CandidateFrame, CandidateWindow as CoreCandidateWindow, EditOp as CoreEditOp, InputStatus as CoreStatus,
-    KeyOutcome, KeySource, MobileCommand, MobileCore, MobileEventSink, PressKey,
-    TextSegment as CoreTextSegment,
+namespace {
+
+struct CoreHolder {
+    void *core = nullptr;
+    napi_threadsafe_function tsfn = nullptr;
 };
 
-// 核心 crate 通过 tracing 输出阶段日志；OHOS 侧装一个最小 fmt subscriber，
-// 把事件经 wind_harmony_napi.cpp 的 C 桥打到 hilog（tag WindRust），与清风口径一致。
-unsafe extern "C" {
-    fn wind_rust_hilog(level: i32, tag: *const c_char, msg: *const c_char);
+std::string TakeCString(char *p) {
+    if (p == nullptr) {
+        return "{\"error\":\"null result\"}";
+    }
+    std::string s(p);
+    wind_harmony_free_string(p);
+    return s;
 }
 
-fn rust_hilog(level: i32, msg: &str) {
-    if let (Ok(tag), Ok(c)) = (CString::new("WindRust"), CString::new(msg)) {
-        unsafe { wind_rust_hilog(level, tag.as_ptr(), c.as_ptr()) };
+bool ReadString(napi_env env, const napi_value *argv, size_t index, std::string &out) {
+    size_t len = 0;
+    if (napi_get_value_string_utf8(env, argv[index], nullptr, 0, &len) != napi_ok) {
+        return false;
+    }
+    out.resize(len + 1);
+    size_t copied = 0;
+    if (napi_get_value_string_utf8(env, argv[index], &out[0], len + 1, &copied) != napi_ok) {
+        return false;
+    }
+    out.resize(copied);
+    return true;
+}
+
+bool ReadU32(napi_env env, const napi_value *argv, size_t index, uint32_t &out) {
+    int64_t v = 0;
+    if (napi_get_value_int64(env, argv[index], &v) != napi_ok || v < 0) {
+        return false;
+    }
+    out = static_cast<uint32_t>(v);
+    return true;
+}
+
+napi_value ReturnString(napi_env env, const std::string &s) {
+    napi_value result = nullptr;
+    napi_create_string_utf8(env, s.c_str(), s.size(), &result);
+    return result;
+}
+
+napi_value ReturnUndefined(napi_env env) {
+    napi_value result = nullptr;
+    napi_get_undefined(env, &result);
+    return result;
+}
+
+CoreHolder *UnwrapHolder(napi_env env, const napi_value *argv, size_t index = 0) {
+    CoreHolder *holder = nullptr;
+    if (napi_unwrap(env, argv[index], reinterpret_cast<void **>(&holder)) != napi_ok) {
+        return nullptr;
+    }
+    return holder;
+}
+
+// 核心 Rust 诊断日志经此 TSFN 送到 ArkTS console.warn（已验证稳定进入 hilog JSAPP 通道）。
+// NDK OH_LOG_Print 在本输入法扩展进程不进入 hilog buffer，故保留 OH_LOG_Print 作对照并加此路径。
+napi_threadsafe_function g_diagTsfn = nullptr;
+
+napi_value DiagNoop(napi_env env, napi_callback_info info) {
+    (void)info;
+    napi_value v = nullptr;
+    napi_get_undefined(env, &v);
+    return v;
+}
+
+void DiagCallJs(napi_env env, napi_value js_callback, void *context, void *data) {
+    (void)js_callback;
+    (void)context;
+    char *msg = static_cast<char *>(data);
+    if (msg == nullptr) {
+        return;
+    }
+    if (env != nullptr) {
+        napi_value global = nullptr, console = nullptr, warn = nullptr, arg = nullptr;
+        if (napi_get_global(env, &global) == napi_ok &&
+            napi_get_named_property(env, global, "console", &console) == napi_ok &&
+            napi_get_named_property(env, console, "warn", &warn) == napi_ok &&
+            napi_create_string_utf8(env, msg, NAPI_AUTO_LENGTH, &arg) == napi_ok) {
+            napi_value ignored = nullptr;
+            napi_call_function(env, console, warn, 1, &arg, &ignored);
+        }
+    }
+    free(msg);
+}
+
+void CallJsEvent(napi_env env, napi_value js_callback, void *context, void *data) {
+    (void)context;
+    char *json = static_cast<char *>(data);
+    if (json == nullptr) {
+        return;
+    }
+    if (env != nullptr && js_callback != nullptr) {
+        napi_value arg = nullptr;
+        if (napi_create_string_utf8(env, json, NAPI_AUTO_LENGTH, &arg) == napi_ok) {
+            napi_value recv = nullptr;
+            napi_get_undefined(env, &recv);
+            napi_value ignored = nullptr;
+            napi_call_function(env, recv, js_callback, 1, &arg, &ignored);
+        }
+    }
+    free(json);
+}
+
+void OnCoreEvent(const char *event_json, void *user_data) {
+    auto *tsfn = static_cast<napi_threadsafe_function>(user_data);
+    if (tsfn == nullptr || event_json == nullptr) {
+        return;
+    }
+    char *copy = strdup(event_json);
+    if (copy == nullptr) {
+        return;
+    }
+    if (napi_call_threadsafe_function(tsfn, copy, napi_tsfn_nonblocking) != napi_ok) {
+        free(copy);
     }
 }
 
-struct HilogWriter;
+void FinalizeCore(napi_env env, void *finalize_data, void *finalize_hint) {
+    (void)finalize_hint;
+    auto *holder = static_cast<CoreHolder *>(finalize_data);
+    if (holder == nullptr) {
+        return;
+    }
+    if (holder->core != nullptr) {
+        wind_harmony_destroy(holder->core);
+        holder->core = nullptr;
+    }
+    if (holder->tsfn != nullptr) {
+        napi_release_threadsafe_function(holder->tsfn, napi_tsfn_release);
+        holder->tsfn = nullptr;
+    }
+    if (g_diagTsfn != nullptr) {
+        napi_release_threadsafe_function(g_diagTsfn, napi_tsfn_release);
+        g_diagTsfn = nullptr;
+    }
+    delete holder;
+    (void)env;
+}
 
-impl std::io::Write for HilogWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if let Ok(s) = std::str::from_utf8(buf) {
-            let line = s.trim_end_matches(['\r', '\n']);
-            if !line.is_empty() {
-                rust_hilog(2, line);
+napi_value Version(napi_env env, napi_callback_info info) {
+    (void)info;
+    const char *v = wind_harmony_version();
+    return ReturnString(env, v == nullptr ? std::string() : std::string(v, std::strlen(v)));
+}
+
+napi_value CreateCore(napi_env env, napi_callback_info info) {
+    if (g_diagTsfn == nullptr) {
+        napi_value noop = nullptr, resource = nullptr;
+        if (napi_create_function(env, "wind_rust_diag_noop", NAPI_AUTO_LENGTH,
+                                 DiagNoop, nullptr, &noop) == napi_ok &&
+            napi_create_string_utf8(env, "wind_rust_diag", NAPI_AUTO_LENGTH,
+                                    &resource) == napi_ok) {
+            napi_create_threadsafe_function(env, noop, nullptr, resource, 0, 1, nullptr,
+                                            nullptr, nullptr, DiagCallJs, &g_diagTsfn);
+        }
+    }
+    size_t argc = 5;
+    napi_value argv[5] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 4) {
+        return ReturnString(env, "{\"error\":\"createCore requires 4 string args\"}");
+    }
+    std::string data_dir, user_root, local_root, schema;
+    if (!ReadString(env, argv, 0, data_dir) || !ReadString(env, argv, 1, user_root) ||
+        !ReadString(env, argv, 2, local_root) || !ReadString(env, argv, 3, schema)) {
+        return ReturnString(env, "{\"error\":\"invalid path arguments\"}");
+    }
+    auto *holder = new CoreHolder();
+    if (argc >= 5) {
+        napi_valuetype type = napi_undefined;
+        if (napi_typeof(env, argv[4], &type) == napi_ok && type == napi_function) {
+            napi_value resource_name = nullptr;
+            if (napi_create_string_utf8(env, "wind_harmony_core", NAPI_AUTO_LENGTH,
+                                        &resource_name) != napi_ok ||
+                resource_name == nullptr) {
+                delete holder;
+                return ReturnString(env, "{\"error\":\"create resource name failed\"}");
             }
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for HilogWriter {
-    type Writer = HilogWriter;
-
-    fn make_writer(&'a self) -> Self::Writer {
-        HilogWriter
-    }
-}
-
-fn install_tracing() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let sub = tracing_subscriber::fmt()
-            .with_writer(HilogWriter)
-            .with_ansi(false)
-            .without_time()
-            .finish();
-        let _ = tracing::subscriber::set_global_default(sub);
-    });
-}
-
-// ---------------------------------------------------------------------------
-// 投影类型（字段语义与 WindInputAndroid/rust/wind-android 一致）
-// ---------------------------------------------------------------------------
-
-/// 一次编辑操作。`kind`: 0=Commit 1=SetComposition 2=DeleteBackward 3=ReplaceBackward 4=MoveCursor
-#[derive(Debug, Serialize)]
-pub struct EditOp {
-    pub kind: u8,
-    pub text: String,
-    pub count: u32,
-    pub delta: i32,
-}
-
-impl From<CoreEditOp> for EditOp {
-    fn from(op: CoreEditOp) -> Self {
-        match op {
-            CoreEditOp::Commit(text) => Self { kind: 0, text, count: 0, delta: 0 },
-            CoreEditOp::SetComposition { text, caret } => Self {
-                kind: 1,
-                text,
-                count: caret as u32,
-                delta: 0,
-            },
-            CoreEditOp::DeleteBackward { count } => Self {
-                kind: 2,
-                text: String::new(),
-                count: count as u32,
-                delta: 0,
-            },
-            CoreEditOp::ReplaceBackward { count, text } => Self {
-                kind: 3,
-                text,
-                count: count as u32,
-                delta: 0,
-            },
-            CoreEditOp::MoveCursor { delta } => Self {
-                kind: 4,
-                text: String::new(),
-                count: 0,
-                delta,
-            },
-        }
-    }
-}
-
-/// 按键 / 选词的同步结果。`consumed=false` 时宿主执行默认行为。
-#[derive(Debug, Default, Serialize)]
-pub struct KeyResult {
-    pub consumed: bool,
-    pub ops: Vec<EditOp>,
-    pub mode_changed: bool,
-}
-
-impl From<KeyOutcome> for KeyResult {
-    fn from(o: KeyOutcome) -> Self {
-        Self {
-            consumed: o.consumed,
-            ops: o.ops.into_iter().map(EditOp::from).collect(),
-            mode_changed: o.mode_changed,
-        }
-    }
-}
-
-/// 候选帧：编码栏与候选栏一次渲染所需数据（候选文本另行拉取）。
-#[derive(Debug, Serialize)]
-pub struct CandidateUpdate {
-    pub preedit: String,
-    pub preedit_caret: u32,
-    pub mode_label: String,
-    pub composing: bool,
-    pub has_candidates: bool,
-    pub selected: u32,
-    pub page: u32,
-    pub total_pages: u32,
-}
-
-impl From<CandidateFrame> for CandidateUpdate {
-    fn from(f: CandidateFrame) -> Self {
-        Self {
-            preedit: f.preedit,
-            preedit_caret: f.preedit_caret as u32,
-            mode_label: f.mode_label,
-            composing: f.composing,
-            has_candidates: f.has_candidates,
-            selected: f.selected as u32,
-            page: f.page as u32,
-            total_pages: f.total_pages as u32,
-        }
-    }
-}
-
-/// 引擎模式真值。
-#[derive(Debug, Serialize)]
-pub struct InputStatus {
-    pub chinese_mode: bool,
-    pub latin_input: bool,
-    pub icon_label: String,
-    pub full_width: bool,
-    pub chinese_punct: bool,
-    pub s2t_enabled: bool,
-    pub s2t_shown: bool,
-}
-
-impl From<CoreStatus> for InputStatus {
-    fn from(s: CoreStatus) -> Self {
-        Self {
-            chinese_mode: s.chinese_mode,
-            latin_input: s.latin_input,
-            icon_label: s.icon_label,
-            full_width: s.full_width,
-            chinese_punct: s.chinese_punct,
-            s2t_enabled: s.s2t_enabled,
-            s2t_shown: s.s2t_shown,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub struct TextSegment {
-    pub text: String,
-    pub role: Option<String>,
-}
-
-impl From<CoreTextSegment> for TextSegment {
-    fn from(s: CoreTextSegment) -> Self {
-        Self { text: s.text, role: s.role }
-    }
-}
-
-/// 候选窗口。候选文本与 `comments` / `text_segments` 一一对应。
-#[derive(Debug, Serialize)]
-pub struct CandidateWindow {
-    pub items: Vec<String>,
-    pub offset: u32,
-    pub total: u32,
-    pub selected: u32,
-    pub comments: Vec<String>,
-    pub text_segments: Vec<Vec<TextSegment>>,
-    pub rebuilt: bool,
-}
-
-impl From<CoreCandidateWindow> for CandidateWindow {
-    fn from(w: CoreCandidateWindow) -> Self {
-        Self {
-            items: w.items,
-            offset: w.offset as u32,
-            total: w.total as u32,
-            selected: w.selected as u32,
-            comments: w.comments,
-            text_segments: w
-                .text_segments
-                .into_iter()
-                .map(|segs| segs.into_iter().map(TextSegment::from).collect())
-                .collect(),
-            rebuilt: w.rebuilt,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub struct EventEnvelope<T: Serialize> {
-    #[serde(rename = "type")]
-    pub kind: &'static str,
-    pub data: T,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ToastData {
-    pub text: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ErrorData {
-    pub error: String,
-}
-
-// ---------------------------------------------------------------------------
-// 事件回调（核心泵线程 → 宿主）
-// ---------------------------------------------------------------------------
-
-/// `user_data` 由宿主保证在核心销毁前有效且可跨线程访问（与 Android UiEventListener 同契约）。
-pub type HarmonyEventCallback = Option<unsafe extern "C" fn(*const c_char, *mut c_void)>;
-
-#[derive(Clone, Copy)]
-struct EventCallback {
-    func: HarmonyEventCallback,
-    user_data: *mut c_void,
-}
-
-// SAFETY: 宿主必须保证 user_data 指向跨线程可访问的数据，且在 destroy 之后才释放。
-unsafe impl Send for EventCallback {}
-unsafe impl Sync for EventCallback {}
-
-struct CallbackSink(EventCallback);
-
-impl CallbackSink {
-    fn emit<T: Serialize>(&self, kind: &'static str, data: T) {
-        if let Some(func) = self.0.func {
-            if let Ok(json) = serde_json::to_string(&EventEnvelope { kind, data }) {
-                if let Ok(cstr) = CString::new(json) {
-                    unsafe { func(cstr.as_ptr(), self.0.user_data) }
-                }
+            // OHOS 的 napi_create_threadsafe_function 要求 async_resource_name 为有效 string，
+            // 传 nullptr 会直接返回 napi_invalid_arg，导致核心无法创建。
+            napi_status tsfn_status = napi_create_threadsafe_function(
+                env, argv[4], nullptr, resource_name, 0, 1, nullptr, nullptr, nullptr,
+                CallJsEvent, &holder->tsfn);
+            if (tsfn_status != napi_ok) {
+                delete holder;
+                return ReturnString(env,
+                    "{\"error\":\"create threadsafe function failed\",\"status\":" +
+                    std::to_string(static_cast<int>(tsfn_status)) + "}");
             }
         }
     }
+    // 泵线程回调发生在非主线程，必须经 TSFN 切回 ArkTS 线程。
+    holder->core = wind_harmony_create(data_dir.c_str(), user_root.c_str(), local_root.c_str(),
+                                       schema.c_str(), OnCoreEvent,
+                                       holder->tsfn != nullptr ? static_cast<void *>(holder->tsfn) : nullptr);
+    if (holder->core == nullptr) {
+        FinalizeCore(env, holder, nullptr);
+        return ReturnString(env, "{\"error\":\"wind_harmony_create failed\"}");
+    }
+    napi_value wrapped = nullptr;
+    if (napi_create_object(env, &wrapped) != napi_ok ||
+        napi_wrap(env, wrapped, holder, FinalizeCore, nullptr, nullptr) != napi_ok) {
+        FinalizeCore(env, holder, nullptr);
+        return ReturnString(env, "{\"error\":\"napi_wrap failed\"}");
+    }
+    return wrapped;
 }
 
-impl MobileEventSink for CallbackSink {
-    fn on_candidates(&self, frame: CandidateFrame) {
-        self.emit("candidates", CandidateUpdate::from(frame));
+napi_value KeyDown(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 3) {
+        return ReturnString(env, "{\"error\":\"keyDown(core, vk, modifiers)\"}");
     }
-
-    fn on_hide_candidates(&self) {
-        self.emit("hide_candidates", serde_json::json!({}));
+    auto *holder = UnwrapHolder(env, argv);
+    uint32_t vk = 0, modifiers = 0;
+    if (holder == nullptr || !ReadU32(env, argv, 1, vk) || !ReadU32(env, argv, 2, modifiers)) {
+        return ReturnString(env, "{\"error\":\"invalid keyDown arguments\"}");
     }
-
-    fn on_status(&self, status: CoreStatus) {
-        self.emit("status", InputStatus::from(status));
-    }
-
-    fn on_toast(&self, text: String) {
-        self.emit("toast", ToastData { text });
-    }
+    return ReturnString(env, TakeCString(wind_harmony_key_down(holder->core, vk, modifiers)));
 }
 
-// ---------------------------------------------------------------------------
-// C ABI 辅助
-// ---------------------------------------------------------------------------
-
-fn to_c_json<T: Serialize>(value: T) -> *mut c_char {
-    match serde_json::to_string(&value) {
-        Ok(json) => match CString::new(json) {
-            Ok(cstr) => cstr.into_raw(),
-            Err(e) => error_json(format!("CString 含 NUL: {e}")),
-        },
-        Err(e) => error_json(format!("JSON 序列化失败: {e}")),
+napi_value Press(napi_env env, napi_callback_info info) {
+    size_t argc = 5;
+    napi_value argv[5] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 5) {
+        return ReturnString(env, "{\"error\":\"press(core, kind, ch, shifted, source)\"}");
     }
+    auto *holder = UnwrapHolder(env, argv);
+    uint32_t kind = 0, ch = 0, source = 0;
+    uint32_t shifted = 0;
+    if (holder == nullptr || !ReadU32(env, argv, 1, kind) || !ReadU32(env, argv, 2, ch) ||
+        !ReadU32(env, argv, 3, shifted) || !ReadU32(env, argv, 4, source)) {
+        return ReturnString(env, "{\"error\":\"invalid press arguments\"}");
+    }
+    return ReturnString(env, TakeCString(
+        wind_harmony_press(holder->core, kind, ch, static_cast<uint8_t>(shifted), source)));
 }
 
-fn error_json(msg: String) -> *mut c_char {
-    let Ok(json) = serde_json::to_string(&ErrorData { error: msg }) else {
-        return std::ptr::null_mut();
+napi_value SetPrecedingText(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 2) {
+        return ReturnUndefined(env);
+    }
+    auto *holder = UnwrapHolder(env, argv);
+    std::string text;
+    if (holder != nullptr && ReadString(env, argv, 1, text)) {
+        wind_harmony_set_preceding_text(holder->core, text.c_str());
+    }
+    return ReturnUndefined(env);
+}
+
+napi_value FocusGained(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) == napi_ok && argc >= 1) {
+        if (auto *holder = UnwrapHolder(env, argv)) {
+            wind_harmony_focus_gained(holder->core);
+        }
+    }
+    return ReturnUndefined(env);
+}
+
+napi_value FocusLost(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) == napi_ok && argc >= 1) {
+        if (auto *holder = UnwrapHolder(env, argv)) {
+            wind_harmony_focus_lost(holder->core);
+        }
+    }
+    return ReturnUndefined(env);
+}
+
+napi_value Candidates(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 3) {
+        return ReturnString(env, "{\"error\":\"candidates(core, offset, limit)\"}");
+    }
+    auto *holder = UnwrapHolder(env, argv);
+    uint32_t offset = 0, limit = 0;
+    if (holder == nullptr || !ReadU32(env, argv, 1, offset) || !ReadU32(env, argv, 2, limit)) {
+        return ReturnString(env, "{\"error\":\"invalid candidates arguments\"}");
+    }
+    return ReturnString(env, TakeCString(wind_harmony_candidates(holder->core, offset, limit)));
+}
+
+napi_value SelectCandidate(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 2) {
+        return ReturnString(env, "{\"error\":\"selectCandidate(core, index)\"}");
+    }
+    auto *holder = UnwrapHolder(env, argv);
+    uint32_t index = 0;
+    if (holder == nullptr || !ReadU32(env, argv, 1, index)) {
+        return ReturnString(env, "{\"error\":\"invalid selectCandidate arguments\"}");
+    }
+    return ReturnString(env, TakeCString(wind_harmony_select_candidate(holder->core, index)));
+}
+
+napi_value RunCommand(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 2) {
+        return ReturnString(env, "{\"error\":\"runCommand(core, command)\"}");
+    }
+    auto *holder = UnwrapHolder(env, argv);
+    std::string cmd;
+    if (holder == nullptr || !ReadString(env, argv, 1, cmd)) {
+        return ReturnString(env, "{\"error\":\"invalid runCommand arguments\"}");
+    }
+    return ReturnString(env, TakeCString(wind_harmony_run_command(holder->core, cmd.c_str())));
+}
+
+napi_value ConfigSnapshot(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 1) {
+        return ReturnString(env, "{\"error\":\"configSnapshot(core)\"}");
+    }
+    auto *holder = UnwrapHolder(env, argv);
+    if (holder == nullptr) {
+        return ReturnString(env, "{\"error\":\"invalid core handle\"}");
+    }
+    return ReturnString(env, TakeCString(wind_harmony_config_snapshot(holder->core)));
+}
+
+napi_value Init(napi_env env, napi_value exports) {
+    napi_property_descriptor desc[] = {
+        {"version", nullptr, Version, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"createCore", nullptr, CreateCore, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"keyDown", nullptr, KeyDown, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"press", nullptr, Press, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setPrecedingText", nullptr, SetPrecedingText, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"focusGained", nullptr, FocusGained, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"focusLost", nullptr, FocusLost, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"candidates", nullptr, Candidates, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"selectCandidate", nullptr, SelectCandidate, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"runCommand", nullptr, RunCommand, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"configSnapshot", nullptr, ConfigSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
-    CString::new(json).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+    napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
+    return exports;
 }
 
-unsafe fn cstr_to_string(p: *const c_char) -> Option<String> {
-    if p.is_null() {
-        return None;
-    }
-    CStr::from_ptr(p).to_str().ok().map(|s| s.to_string())
-}
+}  // namespace
 
-/// 把一个 `Arc<MobileCore>` 存成不透明句柄。
-unsafe fn core_from_handle<'a>(handle: *mut c_void) -> Option<&'a Arc<MobileCore>> {
-    if handle.is_null() {
-        return None;
+// 核心 Rust crate 的 tracing 事件经此桥打到 OHOS hilog（tag WindRust），
+// 便于真机定位 flypy-cfg-reload 后台线程崩溃前的最后阶段。
+extern "C" void wind_rust_hilog(int level, const char *tag, const char *msg) {
+    if (msg == nullptr) {
+        return;
     }
-    Some(&*(handle as *const Arc<MobileCore>))
-}
-
-/// 把 `config.set` 的字符串值转成强类型 ConfigValue（与 cfg 注册表校验配合）。
-fn parse_config_value(raw: &str) -> ConfigValue {
-    if raw == "true" {
-        return ConfigValue::Bool(true);
-    }
-    if raw == "false" {
-        return ConfigValue::Bool(false);
-    }
-    if let Ok(v) = raw.parse::<i64>() {
-        return ConfigValue::Int(v);
-    }
-    if let Ok(v) = raw.parse::<f64>() {
-        return ConfigValue::Float(v);
-    }
-    ConfigValue::Str(raw.to_string())
-}
-
-fn parse_command(cmd: &str) -> Option<MobileCommand> {
-    match cmd {
-        "English" => Some(MobileCommand::English),
-        "TogglePunct" => Some(MobileCommand::TogglePunct),
-        "ToggleWidth" => Some(MobileCommand::ToggleWidth),
-        "ToggleS2t" => Some(MobileCommand::ToggleS2t),
-        "ReloadConfig" => Some(MobileCommand::ReloadConfig),
-        _ => {
-            if let Some(v) = cmd.strip_prefix("SelectSchema:") {
-                v.parse::<usize>().ok().map(MobileCommand::SelectSchema)
-            } else if let Some(v) = cmd.strip_prefix("SetShuangpinLayout:") {
-                Some(MobileCommand::SetShuangpinLayout(v.to_string()))
-            } else {
-                None
-            }
+    const char *t = tag != nullptr ? tag : "WindRust";
+    OH_LOG_Print(LOG_APP, static_cast<LogLevel>(level), 0xA03D00, t, "%{public}s", msg);
+    napi_threadsafe_function fn = g_diagTsfn;
+    if (fn != nullptr) {
+        std::string line = "[FlyPY][WindRust] ";
+        line += msg;
+        char *copy = strdup(line.c_str());
+        if (copy != nullptr &&
+            napi_call_threadsafe_function(fn, copy, napi_tsfn_nonblocking) != napi_ok) {
+            free(copy);
         }
     }
 }
 
-static VERSION_CSTR: &[u8] = concat!("wind-harmony ", env!("CARGO_PKG_VERSION"), "\0").as_bytes();
+EXTERN_C_START
+static napi_module windHarmonyModule = {
+    .nm_version = 1,
+    .nm_flags = 0,
+    .nm_filename = nullptr,
+    .nm_register_func = Init,
+    .nm_modname = "wind_harmony_napi",
+    .nm_priv = nullptr,
+    .reserved = {0},
+};
 
-// ---------------------------------------------------------------------------
-// 导出的 C ABI（全部 catch_unwind，不向 C 侧抛 panic）
-// ---------------------------------------------------------------------------
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_version() -> *const c_char {
-    VERSION_CSTR.as_ptr() as *const c_char
+extern "C" __attribute__((constructor)) void RegisterWindHarmonyModule(void) {
+    napi_module_register(&windHarmonyModule);
 }
-
-/// 释放由本库返回的 JSON 字符串。
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_free_string(ptr: *mut c_char) {
-    if !ptr.is_null() {
-        drop(CString::from_raw(ptr));
-    }
-}
-
-/// 构造核心句柄。
-///
-/// - `data_dir`: 出厂数据目录（`schemas/` 所在）
-/// - `user_root`: 用户目录（config.toml、用户词库…）
-/// - `local_root`: 本地目录（词库缓存与日志）
-/// - `fallback_schema`: 首装兜底方案 id
-/// - `cb` / `user_data`: 事件回调与透传指针；回调发生在核心泵线程，宿主须 post 到 UI 线程
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_create(
-    data_dir: *const c_char,
-    user_root: *const c_char,
-    local_root: *const c_char,
-    fallback_schema: *const c_char,
-    cb: HarmonyEventCallback,
-    user_data: *mut c_void,
-) -> *mut c_void {
-    install_tracing();
-    rust_hilog(1, "[cfg-reload-diag] wind_harmony_create enter, tracing -> hilog WindRust installed");
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        let (Some(data), Some(user), Some(local), Some(schema)) = (
-            cstr_to_string(data_dir),
-            cstr_to_string(user_root),
-            cstr_to_string(local_root),
-            cstr_to_string(fallback_schema),
-        ) else {
-            return std::ptr::null_mut();
-        };
-        let sink = Arc::new(CallbackSink(EventCallback { func: cb, user_data }));
-        let core = MobileCore::new(Path::new(&data), Path::new(&user), Path::new(&local), &schema, sink);
-        Box::into_raw(Box::new(core)) as *mut c_void
-    }));
-    result.unwrap_or(std::ptr::null_mut())
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_destroy(handle: *mut c_void) {
-    if !handle.is_null() {
-        drop(Box::from_raw(handle as *mut Arc<MobileCore>));
-    }
-}
-
-/// 按下键：vk 为 wind-keys VK 码，modifiers 见 wind_host::Modifiers。
-/// 返回 KeyResult JSON。
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_key_down(
-    handle: *mut c_void,
-    vk: u32,
-    modifiers: u32,
-) -> *mut c_char {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        match core_from_handle(handle) {
-            Some(core) => to_c_json(KeyResult::from(core.key_down(vk, modifiers))),
-            None => error_json("null core handle".to_string()),
-        }
-    }));
-    result.unwrap_or_else(|_| error_json("key_down panicked".to_string()))
-}
-
-/// 软键 / 物理键字符输入。`kind`: 0=Char 1=Space 2=Backspace 3=Enter 4=Keypad；
-/// `ch` 为 Unicode 标量值（仅 Char/Keypad 用，0 表示无）；`source`: 0=Touch 1=Physical。
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_press(
-    handle: *mut c_void,
-    kind: u32,
-    ch: u32,
-    shifted: u8,
-    source: u32,
-) -> *mut c_char {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        let Some(core) = core_from_handle(handle) else {
-            return error_json("null core handle".to_string());
-        };
-        let key = match kind {
-            0 => match char::from_u32(ch) {
-                Some(ch) => PressKey::Char { ch, shifted: shifted != 0 },
-                None => return error_json(format!("invalid char scalar: {ch}")),
-            },
-            1 => PressKey::Space,
-            2 => PressKey::Backspace,
-            3 => PressKey::Enter,
-            4 => match char::from_u32(ch) {
-                Some(key) => PressKey::Keypad { key },
-                None => return error_json(format!("invalid keypad scalar: {ch}")),
-            },
-            _ => return error_json(format!("unknown press kind: {kind}")),
-        };
-        let src = match source {
-            0 => KeySource::Touch,
-            1 => KeySource::Physical,
-            _ => return error_json(format!("unknown key source: {source}")),
-        };
-        to_c_json(KeyResult::from(core.press(key, src)))
-    }));
-    result.unwrap_or_else(|_| error_json("press panicked".to_string()))
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_set_preceding_text(handle: *mut c_void, text: *const c_char) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        if let (Some(core), Some(text)) = (core_from_handle(handle), cstr_to_string(text)) {
-            core.set_preceding_text(text);
-        }
-    }));
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_focus_gained(handle: *mut c_void) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        if let Some(core) = core_from_handle(handle) {
-            core.focus_gained();
-        }
-    }));
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_focus_lost(handle: *mut c_void) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        if let Some(core) = core_from_handle(handle) {
-            core.focus_lost();
-        }
-    }));
-}
-
-/// 拉取候选窗口（`offset` / `limit` 为全量候选中的窗口）。纯读，不改状态。
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_candidates(
-    handle: *mut c_void,
-    offset: u32,
-    limit: u32,
-) -> *mut c_char {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        match core_from_handle(handle) {
-            Some(core) => to_c_json(CandidateWindow::from(
-                core.candidates_with_comments(offset as usize, limit as usize),
-            )),
-            None => error_json("null core handle".to_string()),
-        }
-    }));
-    result.unwrap_or_else(|_| error_json("candidates panicked".to_string()))
-}
-
-/// 按绝对下标选词，返回 KeyResult JSON。
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_select_candidate(
-    handle: *mut c_void,
-    index: u32,
-) -> *mut c_char {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        match core_from_handle(handle) {
-            Some(core) => to_c_json(KeyResult::from(core.select_candidate(index as usize))),
-            None => error_json("null core handle".to_string()),
-        }
-    }));
-    result.unwrap_or_else(|_| error_json("select_candidate panicked".to_string()))
-}
-
-/// 执行 MobileCommand 字符串；未知命令返回错误 JSON。
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_run_command(
-    handle: *mut c_void,
-    command: *const c_char,
-) -> *mut c_char {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        let Some(core) = core_from_handle(handle) else {
-            return error_json("null core handle".to_string());
-        };
-        let Some(cmd) = cstr_to_string(command) else {
-            return error_json("null command".to_string());
-        };
-        // 直通词条的 config.set 动作改走「只写盘 + 后台异步重载」：
-        // 避免候选点击的 FFI 主线程被全量配置重载阻塞数秒，导致 IME 收起。
-        if let Some(spec) = cmd.strip_prefix("ConfigSet:") {
-            let Some((key, val)) = spec.split_once('=') else {
-                return error_json(format!("ConfigSet 需要 key=value: {cmd}"));
-            };
-            return match core.config_set(key, parse_config_value(val)) {
-                Ok(()) => to_c_json(serde_json::json!({ "ok": true })),
-                Err(e) => error_json(e),
-            };
-        }
-        // 方案级设置（如 engine.codetable.split_input / sentence_input）：
-        // 走 MobileCore::set_schema_setting，落到 schema_overrides/flypy.toml 并使方案引擎失效。
-        if let Some(spec) = cmd.strip_prefix("SchemaSet:") {
-            let Some((key, val)) = spec.split_once('=') else {
-                return error_json(format!("SchemaSet 需要 key=value: {cmd}"));
-            };
-            return match core.set_schema_setting("flypy", key, Some(val)) {
-                Ok(()) => to_c_json(serde_json::json!({ "ok": true })),
-                Err(e) => error_json(e),
-            };
-        }
-        // 扩展词库开关（qmc/qmz/upz/ej/yh/xz 等）：走 MobileCore::set_schema_dict_enabled。
-        if let Some(spec) = cmd.strip_prefix("SchemaDictSet:") {
-            for item in spec.split(',') {
-                let Some((id, state)) = item.split_once('=') else {
-                    return error_json(format!("SchemaDictSet 需要 id=on|off: {item}"));
-                };
-                let on = match state {
-                    "on" | "true" | "1" => true,
-                    "off" | "false" | "0" => false,
-                    _ => return error_json(format!("SchemaDictSet 非法状态: {item}")),
-                };
-                if let Err(e) = core.set_schema_dict_enabled("flypy", id, on) {
-                    return error_json(e);
-                }
-            }
-            return to_c_json(serde_json::json!({ "ok": true }));
-        }
-        if cmd == "ConfigReloadAsync" {
-            rust_hilog(2, "[cfg-reload-diag] ConfigReloadAsync spawn begin");
-            let core = Arc::clone(core);
-            let spawned = std::thread::Builder::new()
-                .name("flypy-cfg-reload".into())
-                .spawn(move || {
-                    let r = catch_unwind(AssertUnwindSafe(|| {
-                        rust_hilog(2, "[cfg-reload-diag] flypy-cfg-reload thread enter before ReloadConfig");
-                        core.run_command(MobileCommand::ReloadConfig);
-                        rust_hilog(2, "[cfg-reload-diag] flypy-cfg-reload thread ReloadConfig done");
-                    }));
-                    if r.is_err() {
-                        rust_hilog(3, "[cfg-reload-diag] flypy-cfg-reload caught Rust panic");
-                    }
-                    rust_hilog(2, "[cfg-reload-diag] flypy-cfg-reload thread exit");
-                });
-            return match spawned {
-                Ok(_) => to_c_json(serde_json::json!({ "ok": true })),
-                Err(e) => error_json(format!("spawn reload failed: {e}")),
-            };
-        }
-        match parse_command(&cmd) {
-            Some(cmd) => {
-                core.run_command(cmd);
-                to_c_json(serde_json::json!({ "ok": true }))
-            }
-            None => error_json(format!("unknown command: {cmd}")),
-        }
-    }));
-    result.unwrap_or_else(|_| error_json("run_command panicked".to_string()))
-}
-
-/// 四层合并后的配置快照（TOML 文本）。
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wind_harmony_config_snapshot(handle: *mut c_void) -> *mut c_char {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        match core_from_handle(handle) {
-            Some(core) => match CString::new(core.config_snapshot()) {
-                Ok(s) => s.into_raw(),
-                Err(e) => error_json(format!("CString 含 NUL: {e}")),
-            },
-            None => error_json("null core handle".to_string()),
-        }
-    }));
-    result.unwrap_or_else(|_| error_json("config_snapshot panicked".to_string()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn edit_op_projection() {
-        let ops: Vec<EditOp> = vec![
-            CoreEditOp::Commit("你好".into()),
-            CoreEditOp::SetComposition { text: "nh".into(), caret: 2 },
-            CoreEditOp::DeleteBackward { count: 1 },
-            CoreEditOp::ReplaceBackward { count: 2, text: "好".into() },
-            CoreEditOp::MoveCursor { delta: -1 },
-        ]
-        .into_iter()
-        .map(EditOp::from)
-        .collect();
-        let json = serde_json::to_string(&ops).unwrap();
-        assert!(json.contains(r#""kind":0"#));
-        assert!(json.contains(r#""kind":4"#));
-        assert!(json.contains(r#""delta":-1"#));
-    }
-
-    #[test]
-    fn parse_commands() {
-        assert!(matches!(parse_command("English"), Some(MobileCommand::English)));
-        assert!(matches!(parse_command("SelectSchema:3"), Some(MobileCommand::SelectSchema(3))));
-        assert!(matches!(
-            parse_command("SetShuangpinLayout:flypy"),
-            Some(MobileCommand::SetShuangpinLayout(ref s)) if s == "flypy"
-        ));
-        assert!(parse_command("NoSuchCommand").is_none());
-    }
-
-    #[test]
-    fn null_handle_returns_error_json() {
-        unsafe {
-            let p = wind_harmony_key_down(std::ptr::null_mut(), 0, 0);
-            assert!(!p.is_null());
-            let s = CStr::from_ptr(p).to_str().unwrap().to_string();
-            wind_harmony_free_string(p);
-            assert!(s.contains("null core handle"));
-            wind_harmony_destroy(std::ptr::null_mut());
-            wind_harmony_free_string(std::ptr::null_mut());
-        }
-    }
-}
+EXTERN_C_END
