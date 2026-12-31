@@ -1,5 +1,4 @@
 #include "wind_harmony.h"
-#include <hilog/log.h>
 #include <napi/native_api.h>
 
 #include <cstdlib>
@@ -65,37 +64,6 @@ CoreHolder *UnwrapHolder(napi_env env, const napi_value *argv, size_t index = 0)
     return holder;
 }
 
-// 核心 Rust 诊断日志经此 TSFN 送到 ArkTS console.warn（已验证稳定进入 hilog JSAPP 通道）。
-// NDK OH_LOG_Print 在本输入法扩展进程不进入 hilog buffer，故保留 OH_LOG_Print 作对照并加此路径。
-napi_threadsafe_function g_diagTsfn = nullptr;
-
-napi_value DiagNoop(napi_env env, napi_callback_info info) {
-    (void)info;
-    napi_value v = nullptr;
-    napi_get_undefined(env, &v);
-    return v;
-}
-
-void DiagCallJs(napi_env env, napi_value js_callback, void *context, void *data) {
-    (void)js_callback;
-    (void)context;
-    char *msg = static_cast<char *>(data);
-    if (msg == nullptr) {
-        return;
-    }
-    if (env != nullptr) {
-        napi_value global = nullptr, console = nullptr, warn = nullptr, arg = nullptr;
-        if (napi_get_global(env, &global) == napi_ok &&
-            napi_get_named_property(env, global, "console", &console) == napi_ok &&
-            napi_get_named_property(env, console, "warn", &warn) == napi_ok &&
-            napi_create_string_utf8(env, msg, NAPI_AUTO_LENGTH, &arg) == napi_ok) {
-            napi_value ignored = nullptr;
-            napi_call_function(env, console, warn, 1, &arg, &ignored);
-        }
-    }
-    free(msg);
-}
-
 void CallJsEvent(napi_env env, napi_value js_callback, void *context, void *data) {
     (void)context;
     char *json = static_cast<char *>(data);
@@ -142,10 +110,6 @@ void FinalizeCore(napi_env env, void *finalize_data, void *finalize_hint) {
         napi_release_threadsafe_function(holder->tsfn, napi_tsfn_release);
         holder->tsfn = nullptr;
     }
-    if (g_diagTsfn != nullptr) {
-        napi_release_threadsafe_function(g_diagTsfn, napi_tsfn_release);
-        g_diagTsfn = nullptr;
-    }
     delete holder;
     (void)env;
 }
@@ -157,16 +121,6 @@ napi_value Version(napi_env env, napi_callback_info info) {
 }
 
 napi_value CreateCore(napi_env env, napi_callback_info info) {
-    if (g_diagTsfn == nullptr) {
-        napi_value noop = nullptr, resource = nullptr;
-        if (napi_create_function(env, "wind_rust_diag_noop", NAPI_AUTO_LENGTH,
-                                 DiagNoop, nullptr, &noop) == napi_ok &&
-            napi_create_string_utf8(env, "wind_rust_diag", NAPI_AUTO_LENGTH,
-                                    &resource) == napi_ok) {
-            napi_create_threadsafe_function(env, noop, nullptr, resource, 0, 1, nullptr,
-                                            nullptr, nullptr, DiagCallJs, &g_diagTsfn);
-        }
-    }
     size_t argc = 5;
     napi_value argv[5] = {};
     if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 4) {
@@ -359,26 +313,6 @@ napi_value Init(napi_env env, napi_value exports) {
 }
 
 }  // namespace
-
-// 核心 Rust crate 的 tracing 事件经此桥打到 OHOS hilog（tag WindRust），
-// 便于真机定位 flypy-cfg-reload 后台线程崩溃前的最后阶段。
-extern "C" void wind_rust_hilog(int level, const char *tag, const char *msg) {
-    if (msg == nullptr) {
-        return;
-    }
-    const char *t = tag != nullptr ? tag : "WindRust";
-    OH_LOG_Print(LOG_APP, static_cast<LogLevel>(level), 0xA03D00, t, "%{public}s", msg);
-    napi_threadsafe_function fn = g_diagTsfn;
-    if (fn != nullptr) {
-        std::string line = "[FlyPY][WindRust] ";
-        line += msg;
-        char *copy = strdup(line.c_str());
-        if (copy != nullptr &&
-            napi_call_threadsafe_function(fn, copy, napi_tsfn_nonblocking) != napi_ok) {
-            free(copy);
-        }
-    }
-}
 
 EXTERN_C_START
 static napi_module windHarmonyModule = {

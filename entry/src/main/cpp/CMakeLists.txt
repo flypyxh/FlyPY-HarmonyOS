@@ -32,5 +32,4 @@ target_link_libraries(wind_harmony_napi PUBLIC
     wind_harmony
     libace_napi.z.so
     libtime_service_ndk.so
-    libhilog_ndk.z.so
 )
