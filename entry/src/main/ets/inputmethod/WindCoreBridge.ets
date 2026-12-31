@@ -1362,22 +1362,75 @@ export class WindCoreBridge {
     });
   }
 
-  /** 计算光标所在行的 [行首, 行尾] 全文绝对索引（不含换行符）；同步接口不可用时降级为异步 IPC */
+  /** 给异步 IPC 加超时保护，避免三方编辑控件未实现回调时永久挂起 */
+  private async ipcString(tag: string, p: Promise<string>, ms: number): Promise<string> {
+    let timer: number = -1;
+    const timeout: Promise<string> = new Promise<string>((
+      _resolve: (value: string) => void, reject: (reason?: Object) => void
+    ): void => {
+      timer = setTimeout((): void => {
+        reject(new Error(`${tag} ipc timeout ${ms}ms`));
+      }, ms);
+    });
+    try {
+      return await Promise.race<string>([p, timeout]);
+    } finally {
+      if (timer >= 0) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  private async ipcNumber(tag: string, p: Promise<number>, ms: number): Promise<number> {
+    let timer: number = -1;
+    const timeout: Promise<number> = new Promise<number>((
+      _resolve: (value: number) => void, reject: (reason?: Object) => void
+    ): void => {
+      timer = setTimeout((): void => {
+        reject(new Error(`${tag} ipc timeout ${ms}ms`));
+      }, ms);
+    });
+    try {
+      return await Promise.race<number>([p, timeout]);
+    } finally {
+      if (timer >= 0) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  /** 计算光标所在行的 [行首, 行尾] 全文绝对索引（不含换行符）；同步接口不可用时降级为带超时的异步 IPC */
   private async currentLineInfo(client: inputMethodEngine.InputClient): Promise<LineInfo> {
-    // 部分三方编辑控件（如 MT 管理器）未实现 *Sync 同步查询，返回 12800003，需走异步接口。
+    const IPC_TIMEOUT_MS: number = 1500;
+    // 部分三方编辑控件（如卓易通 MT 管理器）未实现 *Sync 同步查询，返回 12800003；
+    // 异步 IPC 也可能无回调，故每一步都加超时与分步日志，避免静默挂起。
     let before: string = '';
     try {
       before = client.getForwardSync(2048);
+      console.info(`[FlyPY] lineInfo getForwardSync ok len=${before.length}`);
     } catch (err) {
       console.warn(`[FlyPY] getForwardSync unavailable: ${JSON.stringify(err)}, try async`);
-      before = await client.getForward(2048);
+      try {
+        before = await this.ipcString('getForward', client.getForward(2048), IPC_TIMEOUT_MS);
+        console.info(`[FlyPY] lineInfo getForward async ok len=${before.length}`);
+      } catch (err2) {
+        console.error(`[FlyPY] lineInfo getForward failed: ${JSON.stringify(err2)}`);
+        throw err2;
+      }
     }
     let after: string = '';
     try {
       after = client.getBackwardSync(2048);
+      console.info(`[FlyPY] lineInfo getBackwardSync ok len=${after.length}`);
     } catch (err) {
       console.warn(`[FlyPY] getBackwardSync unavailable: ${JSON.stringify(err)}, try async`);
-      after = await client.getBackward(2048);
+      try {
+        after = await this.ipcString('getBackward', client.getBackward(2048), IPC_TIMEOUT_MS);
+        console.info(`[FlyPY] lineInfo getBackward async ok len=${after.length}`);
+      } catch (err2) {
+        console.error(`[FlyPY] lineInfo getBackward failed: ${JSON.stringify(err2)}`);
+        throw err2;
+      }
     }
     let idx: number = -1;
     try {
@@ -1385,7 +1438,7 @@ export class WindCoreBridge {
     } catch (err) {
       console.warn(`[FlyPY] getTextIndexAtCursorSync unavailable, try async`);
       try {
-        idx = await client.getTextIndexAtCursor();
+        idx = await this.ipcNumber('getTextIndexAtCursor', client.getTextIndexAtCursor(), IPC_TIMEOUT_MS);
       } catch (err2) {
         console.warn(`[FlyPY] getTextIndexAtCursor async unavailable; fallback to forward length`);
         if (before.length >= 2048) {
@@ -1427,7 +1480,8 @@ export class WindCoreBridge {
       }
       console.info(`[FlyPY] selectCurrentLine [${info.start},${info.end}] cursor=${info.idx}`);
     } catch (err) {
-      console.error(`[FlyPY] selectCurrentLine threw: ${JSON.stringify(err)}`);
+      // 编辑框不支持行查询时不做 SELECT_ALL 全选，避免误伤全文
+      console.error(`[FlyPY] selectCurrentLine unavailable: ${JSON.stringify(err)}`);
     }
   }
 
@@ -1535,7 +1589,15 @@ export class WindCoreBridge {
       }
       console.info(`[FlyPY] deleteCurrentLine len=${line.length} before=${info.beforeInLine.length} after=${info.afterInLine.length}`);
     } catch (err) {
-      console.error(`[FlyPY] deleteCurrentLine threw: ${JSON.stringify(err)}`);
+      console.error(`[FlyPY] deleteCurrentLine threw: ${JSON.stringify(err)}, fallback single delete`);
+      try {
+        client.deleteForward(1).catch((err2: BusinessError): void => {
+          console.error(`[FlyPY] deleteCurrentLine fallback failed: ${JSON.stringify(err2)}`);
+        });
+        console.warn('[FlyPY] deleteCurrentLine fallback deleteForward(1) sent');
+      } catch (err3) {
+        console.error(`[FlyPY] deleteCurrentLine fallback threw: ${JSON.stringify(err3)}`);
+      }
     }
   }
 
@@ -1598,17 +1660,21 @@ export class WindCoreBridge {
    * 触发点：进程启动、输入焦点绑定、下滑 x 打开剪贴板面板。
    */
   captureSystemClipboard(reason: string): void {
-    let changeCount: number = -1;
-    try {
-      changeCount = pasteboard.getSystemPasteboard().getChangeCount();
-    } catch (err) {
-      console.warn(`[FlyPY] clipboard getChangeCount failed reason=${reason}: ${JSON.stringify(err)}`);
-      return;
+    // 打开面板属于用户主动读取，强制采一次（addClipboardItem 自带去重置顶）；
+    // 启动/聚焦按变更计数节流，避免每次聚焦都读剪贴板。
+    if (reason !== 'open') {
+      let changeCount: number = -1;
+      try {
+        changeCount = pasteboard.getSystemPasteboard().getChangeCount();
+      } catch (err) {
+        console.warn(`[FlyPY] clipboard getChangeCount failed reason=${reason}: ${JSON.stringify(err)}`);
+        return;
+      }
+      if (changeCount === this.lastClipChangeCount) {
+        return;
+      }
+      this.lastClipChangeCount = changeCount;
     }
-    if (changeCount === this.lastClipChangeCount) {
-      return;
-    }
-    this.lastClipChangeCount = changeCount;
     const text: string = this.readClipboardPlainText();
     if (text.length === 0) {
       console.info(`[FlyPY] clipboard capture empty reason=${reason} changeCount=${changeCount}`);

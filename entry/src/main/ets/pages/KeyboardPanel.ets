@@ -890,7 +890,6 @@ struct KeyboardPanel {
         this.switchLayer(action.value);
         break;
       case 'clipboard':
-        WindCoreBridge.getInstance().captureSystemClipboard('open');
         this.switchLayer('clip');
         break;
       case 'shift':
@@ -1155,6 +1154,9 @@ struct KeyboardPanel {
 
   private switchLayer(name: string): void {
     this.activeLayer = name;
+    if (name === 'clip') {
+      WindCoreBridge.getInstance().captureSystemClipboard('open');
+    }
     this.lastTapId = '';
     this.lastTapTime = 0;
     this.lastSwipeUpId = '';
