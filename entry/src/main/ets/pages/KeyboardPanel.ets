@@ -2360,38 +2360,43 @@ struct KeyboardPanel {
           .fontColor(this.paintColor(this.palette.candidateHintFg))
           .margin({ top: 24 })
       } else {
-        Column() {
-          ForEach(this.clipItems, (item: string, idx: number) => {
-            Row() {
-              Text(item)
-                .fontSize(16)
-                .fontColor(this.paintColor(this.palette.slots.letter.fg))
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1)
-            }
-            .width('100%')
-            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-            .gesture(
-              GestureGroup(GestureMode.Exclusive,
-                LongPressGesture({ duration: 500, repeat: false }).onAction((): void => {
-                  WindCoreBridge.getInstance().deleteClipboardItem(idx)
-                    .catch((err: Object): void => {
-                      console.error(`[FlyPY] deleteClipboardItem failed: ${JSON.stringify(err)}`);
-                    });
-                }),
-                TapGesture({ count: 1 }).onAction((): void => {
-                  WindCoreBridge.getInstance().insertClipboardText(item);
-                  this.switchLayer('letter');
-                })
+        Scroll() {
+          Column() {
+            ForEach(this.clipItems, (item: string, idx: number) => {
+              Row() {
+                Text(item)
+                  .fontSize(16)
+                  .fontColor(this.paintColor(this.palette.slots.letter.fg))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+              .gesture(
+                GestureGroup(GestureMode.Exclusive,
+                  LongPressGesture({ duration: 500, repeat: false }).onAction((): void => {
+                    WindCoreBridge.getInstance().deleteClipboardItem(idx)
+                      .catch((err: Object): void => {
+                        console.error(`[FlyPY] deleteClipboardItem failed: ${JSON.stringify(err)}`);
+                      });
+                  }),
+                  TapGesture({ count: 1 }).onAction((): void => {
+                    WindCoreBridge.getInstance().insertClipboardText(item);
+                    this.switchLayer('letter');
+                  })
+                )
               )
-            )
-          }, (item: string, idx: number) => 'clip_' + this.palette.id + '_' +
-            idx.toString() + '_' + item)
+            }, (item: string, idx: number) => 'clip_' + this.palette.id + '_' +
+              idx.toString() + '_' + item)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Start)
         }
         .width('100%')
         .layoutWeight(1)
-        .justifyContent(FlexAlign.Start)
+        .scrollable(ScrollDirection.Vertical)
+        .scrollBar(BarState.Auto)
       }
     }
     .width('100%')

@@ -1251,17 +1251,28 @@ export class WindCoreBridge {
   private collapseSelectionAfterCopy(client: inputMethodEngine.InputClient): void {
     const begin: number = this.selectionBegin;
     const end: number = this.selectionEnd;
-    if (end <= begin || begin < 0) {
-      return;
+    console.info(`[FlyPY] copy collapseSelection range=[${begin},${end}]`);
+    if (end > begin && begin >= 0) {
+      try {
+        client.selectByRangeSync({ start: end, end: end });
+        console.info(`[FlyPY] copy collapseSelection [${begin},${end}] -> ${end}`);
+        return;
+      } catch (err) {
+        console.warn(`[FlyPY] collapseSelection sync unavailable: ${JSON.stringify(err)}`);
+      }
     }
+    // 卓易通 MT 管理器等编辑框不上报 selectionChange 或未实现 selectByRangeSync，
+    // 此时光标右移一步通常可脱离选中态，且不依赖文本查询。
     try {
-      client.selectByRangeSync({ start: end, end: end });
-      console.info(`[FlyPY] copy collapseSelection [${begin},${end}] -> ${end}`);
-    } catch (err) {
-      console.warn(`[FlyPY] collapseSelection sync unavailable: ${JSON.stringify(err)}, try async`);
-      client.selectByRange({ start: end, end: end }).catch((err2: BusinessError): void => {
-        console.error(`[FlyPY] collapseSelection async failed: ${JSON.stringify(err2)}`);
-      });
+      client.moveCursor(inputMethodEngine.Direction.CURSOR_RIGHT);
+      console.info(`[FlyPY] copy collapseSelection by moveCursor RIGHT range=[${begin},${end}]`);
+    } catch (err2) {
+      console.warn(`[FlyPY] collapseSelection by moveCursor failed: ${JSON.stringify(err2)}`);
+      if (end > begin && begin >= 0) {
+        client.selectByRange({ start: end, end: end }).catch((err3: BusinessError): void => {
+          console.error(`[FlyPY] collapseSelection async failed: ${JSON.stringify(err3)}`);
+        });
+      }
     }
   }
 
@@ -1401,17 +1412,18 @@ export class WindCoreBridge {
 
   /** 计算光标所在行的 [行首, 行尾] 全文绝对索引（不含换行符）；同步接口不可用时降级为带超时的异步 IPC */
   private async currentLineInfo(client: inputMethodEngine.InputClient): Promise<LineInfo> {
-    const IPC_TIMEOUT_MS: number = 1500;
+    const QUERY_LEN: number = 256;
+    const IPC_TIMEOUT_MS: number = 800;
     // 部分三方编辑控件（如卓易通 MT 管理器）未实现 *Sync 同步查询，返回 12800003；
     // 异步 IPC 也可能无回调，故每一步都加超时与分步日志，避免静默挂起。
     let before: string = '';
     try {
-      before = client.getForwardSync(2048);
+      before = client.getForwardSync(QUERY_LEN);
       console.info(`[FlyPY] lineInfo getForwardSync ok len=${before.length}`);
     } catch (err) {
       console.warn(`[FlyPY] getForwardSync unavailable: ${JSON.stringify(err)}, try async`);
       try {
-        before = await this.ipcString('getForward', client.getForward(2048), IPC_TIMEOUT_MS);
+        before = await this.ipcString('getForward', client.getForward(QUERY_LEN), IPC_TIMEOUT_MS);
         console.info(`[FlyPY] lineInfo getForward async ok len=${before.length}`);
       } catch (err2) {
         console.error(`[FlyPY] lineInfo getForward failed: ${JSON.stringify(err2)}`);
@@ -1420,12 +1432,12 @@ export class WindCoreBridge {
     }
     let after: string = '';
     try {
-      after = client.getBackwardSync(2048);
+      after = client.getBackwardSync(QUERY_LEN);
       console.info(`[FlyPY] lineInfo getBackwardSync ok len=${after.length}`);
     } catch (err) {
       console.warn(`[FlyPY] getBackwardSync unavailable: ${JSON.stringify(err)}, try async`);
       try {
-        after = await this.ipcString('getBackward', client.getBackward(2048), IPC_TIMEOUT_MS);
+        after = await this.ipcString('getBackward', client.getBackward(QUERY_LEN), IPC_TIMEOUT_MS);
         console.info(`[FlyPY] lineInfo getBackward async ok len=${after.length}`);
       } catch (err2) {
         console.error(`[FlyPY] lineInfo getBackward failed: ${JSON.stringify(err2)}`);
@@ -1441,7 +1453,7 @@ export class WindCoreBridge {
         idx = await this.ipcNumber('getTextIndexAtCursor', client.getTextIndexAtCursor(), IPC_TIMEOUT_MS);
       } catch (err2) {
         console.warn(`[FlyPY] getTextIndexAtCursor async unavailable; fallback to forward length`);
-        if (before.length >= 2048) {
+        if (before.length >= QUERY_LEN) {
           throw new Error('cursor index unavailable and forward truncated');
         }
         idx = before.length;
