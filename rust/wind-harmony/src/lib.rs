@@ -21,6 +21,56 @@ use wind_mobile::{
     TextSegment as CoreTextSegment,
 };
 
+// 核心 crate 通过 tracing 输出阶段日志；OHOS 侧装一个最小 fmt subscriber，
+// 把事件经 wind_harmony_napi.cpp 的 C 桥打到 hilog（tag WindRust），与清风口径一致。
+unsafe extern "C" {
+    fn wind_rust_hilog(level: i32, tag: *const c_char, msg: *const c_char);
+}
+
+fn rust_hilog(level: i32, msg: &str) {
+    if let (Ok(tag), Ok(c)) = (CString::new("WindRust"), CString::new(msg)) {
+        unsafe { wind_rust_hilog(level, tag.as_ptr(), c.as_ptr()) };
+    }
+}
+
+struct HilogWriter;
+
+impl std::io::Write for HilogWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if let Ok(s) = std::str::from_utf8(buf) {
+            let line = s.trim_end_matches(['\r', '\n']);
+            if !line.is_empty() {
+                rust_hilog(2, line);
+            }
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for HilogWriter {
+    type Writer = HilogWriter;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        HilogWriter
+    }
+}
+
+fn install_tracing() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let sub = tracing_subscriber::fmt()
+            .with_writer(HilogWriter)
+            .with_ansi(false)
+            .without_time()
+            .finish();
+        let _ = tracing::subscriber::set_global_default(sub);
+    });
+}
+
 // ---------------------------------------------------------------------------
 // 投影类型（字段语义与 WindInputAndroid/rust/wind-android 一致）
 // ---------------------------------------------------------------------------
@@ -353,6 +403,8 @@ pub unsafe extern "C" fn wind_harmony_create(
     cb: HarmonyEventCallback,
     user_data: *mut c_void,
 ) -> *mut c_void {
+    install_tracing();
+    rust_hilog(1, "[cfg-reload-diag] wind_harmony_create enter, tracing -> hilog WindRust installed");
     let result = catch_unwind(AssertUnwindSafe(|| {
         let (Some(data), Some(user), Some(local), Some(schema)) = (
             cstr_to_string(data_dir),
@@ -544,13 +596,20 @@ pub unsafe extern "C" fn wind_harmony_run_command(
             return to_c_json(serde_json::json!({ "ok": true }));
         }
         if cmd == "ConfigReloadAsync" {
+            rust_hilog(2, "[cfg-reload-diag] ConfigReloadAsync spawn begin");
             let core = Arc::clone(core);
             let spawned = std::thread::Builder::new()
                 .name("flypy-cfg-reload".into())
                 .spawn(move || {
-                    let _ = catch_unwind(AssertUnwindSafe(|| {
+                    let r = catch_unwind(AssertUnwindSafe(|| {
+                        rust_hilog(2, "[cfg-reload-diag] flypy-cfg-reload thread enter before ReloadConfig");
                         core.run_command(MobileCommand::ReloadConfig);
+                        rust_hilog(2, "[cfg-reload-diag] flypy-cfg-reload thread ReloadConfig done");
                     }));
+                    if r.is_err() {
+                        rust_hilog(3, "[cfg-reload-diag] flypy-cfg-reload caught Rust panic");
+                    }
+                    rust_hilog(2, "[cfg-reload-diag] flypy-cfg-reload thread exit");
                 });
             return match spawned {
                 Ok(_) => to_c_json(serde_json::json!({ "ok": true })),

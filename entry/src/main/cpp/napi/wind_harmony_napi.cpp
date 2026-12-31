@@ -1,4 +1,5 @@
 #include "wind_harmony.h"
+#include <hilog/log.h>
 #include <napi/native_api.h>
 
 #include <cstdlib>
@@ -313,6 +314,16 @@ napi_value Init(napi_env env, napi_value exports) {
 }
 
 }  // namespace
+
+// 核心 Rust crate 的 tracing 事件经此桥打到 OHOS hilog（tag WindRust），
+// 便于真机定位 flypy-cfg-reload 后台线程崩溃前的最后阶段。
+extern "C" void wind_rust_hilog(int level, const char *tag, const char *msg) {
+    if (msg == nullptr) {
+        return;
+    }
+    OH_LOG_Print(LOG_APP, static_cast<LogLevel>(level), 0xA00057,
+                 tag != nullptr ? tag : "WindRust", "%{public}s", msg);
+}
 
 EXTERN_C_START
 static napi_module windHarmonyModule = {
