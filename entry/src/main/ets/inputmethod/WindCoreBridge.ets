@@ -642,7 +642,11 @@ export class WindCoreBridge {
         const guide: boolean = AppStorage.get<boolean>('flypy_convenience_guide') === true;
         const curFrame = AppStorage.get<FlypyFrame>('flypy_frame');
         const curCands = AppStorage.get<FlypyCandidateItem[]>('flypy_candidates');
-        const emptyGuide: boolean = guide && curFrame !== undefined && curFrame.preedit.length === 0 &&
+        // 引导刚进入时核心会送 SetComposition "'"（单引号占位），同样属于空引导编码，
+        // 否则这一帧 hide_candidates 会把 flypy_convenience_guide 误清，导致引导态连续字母
+        // 与 shift 清屏图标都失效。
+        const emptyGuide: boolean = guide && curFrame !== undefined &&
+          (curFrame.preedit.length === 0 || curFrame.preedit === "'") &&
           curCands !== undefined && curCands.length === 0;
         // 便捷引导中间编码（如 'aof 暂未出候选）时核心仍持有编码，不能把 UI 编码和引导态一起清掉，
         // 否则后续打 e 接不上核心的 'aofe，打不出「鳌」；本帧只清候选列表。
