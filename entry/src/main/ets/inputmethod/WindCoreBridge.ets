@@ -1324,8 +1324,9 @@ export class WindCoreBridge {
           }
         } else if (t === uniformTypeDescriptor.UniformDataType.HTML) {
           const htmlRec: unifiedDataChannel.HTML = rec as unifiedDataChannel.HTML;
-          const stripped: string = htmlRec.plainContent.length > 0
-            ? htmlRec.plainContent : this.stripHtmlText(htmlRec.htmlContent);
+          const plainPart: string = htmlRec.plainContent ?? '';
+          const stripped: string = plainPart.length > 0
+            ? plainPart : this.stripHtmlText(htmlRec.htmlContent);
           if (stripped.length > 0) {
             console.info(`[FlyPY] pasteFromPasteboard by UDMF.HTML len=${stripped.length}`);
             return stripped;
