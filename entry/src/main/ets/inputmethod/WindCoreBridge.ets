@@ -347,9 +347,11 @@ export class WindCoreBridge {
   private lastCommit: string = '';
   private deletedText: string = '';
   private deletedLineText: string = '';
-  /** 自有剪贴板历史（preferences 本地持久化，无受限权限） */
+  /** 自有剪贴板历史（preferences 本地持久化；系统复制内容按变更计数自动补采） */
   private clipPrefs?: preferences.Preferences;
   private clipItems: string[] = [];
+  /** 系统剪贴板变更计数，-1 表示本轮尚未采样，避免重复读剪贴板与重复收录 */
+  private lastClipChangeCount: number = -1;
   /** 功能页开关状态的本地持久化，进程重建后恢复图标，防止与磁盘配置不一致 */
   private funcPrefs?: preferences.Preferences;
   private funcStateInited: boolean = false;
@@ -581,6 +583,7 @@ export class WindCoreBridge {
       return;
     }
     this.client = client;
+    this.captureSystemClipboard('focus');
     nativeBridge.focusGained(this.core);
     client.getForward(64).then((text: string): void => {
       nativeBridge.setPrecedingText(this.core, text);
@@ -1586,6 +1589,38 @@ export class WindCoreBridge {
       this.clipItems = [];
     }
     AppStorage.setOrCreate<string[]>('flypy_clipboard_items', this.clipItems.slice());
+    this.captureSystemClipboard('init');
+  }
+
+  /**
+   * 按系统剪贴板变更计数补采纯文本到自有历史列表。
+   * getChangeCount 无需受限权限；仅在计数变化时读一次系统剪贴板（已授权 READ_PASTEBOARD）。
+   * 触发点：进程启动、输入焦点绑定、下滑 x 打开剪贴板面板。
+   */
+  captureSystemClipboard(reason: string): void {
+    let changeCount: number = -1;
+    try {
+      changeCount = pasteboard.getSystemPasteboard().getChangeCount();
+    } catch (err) {
+      console.warn(`[FlyPY] clipboard getChangeCount failed reason=${reason}: ${JSON.stringify(err)}`);
+      return;
+    }
+    if (changeCount === this.lastClipChangeCount) {
+      return;
+    }
+    this.lastClipChangeCount = changeCount;
+    const text: string = this.readClipboardPlainText();
+    if (text.length === 0) {
+      console.info(`[FlyPY] clipboard capture empty reason=${reason} changeCount=${changeCount}`);
+      return;
+    }
+    this.addClipboardItem(text)
+      .then((): void => {
+        console.info(`[FlyPY] clipboard captured reason=${reason} changeCount=${changeCount} len=${text.length}`);
+      })
+      .catch((err: Object): void => {
+        console.error(`[FlyPY] clipboard auto addClipboardItem failed: ${JSON.stringify(err)}`);
+      });
   }
 
   private async flushClipboard(): Promise<void> {

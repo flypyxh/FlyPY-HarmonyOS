@@ -890,6 +890,7 @@ struct KeyboardPanel {
         this.switchLayer(action.value);
         break;
       case 'clipboard':
+        WindCoreBridge.getInstance().captureSystemClipboard('open');
         this.switchLayer('clip');
         break;
       case 'shift':
