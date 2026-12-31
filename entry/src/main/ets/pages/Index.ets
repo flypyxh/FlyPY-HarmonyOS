@@ -442,12 +442,15 @@ struct Index {
                         Text(item.label)
                           .fontSize(14)
                           .fontColor('#1F2329')
-                        Text(item.hint)
-                          .fontSize(11)
-                          .fontColor('#8A94A6')
-                          .margin({ top: 3 })
-                          .maxLines(2)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        // info / pcnote 项在下方以深色正文单独渲染 hint，避免重复显示
+                        if (item.kind !== 'info' && item.kind !== 'pcnote') {
+                          Text(item.hint)
+                            .fontSize(11)
+                            .fontColor('#8A94A6')
+                            .margin({ top: 3 })
+                            .maxLines(2)
+                            .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        }
                       }
                       .layoutWeight(1)
                       .alignItems(HorizontalAlign.Start)

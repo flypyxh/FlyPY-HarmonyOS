@@ -583,6 +583,11 @@ export class WindCoreBridge {
       return;
     }
     this.client = client;
+    // 每次输入会话开始都从共享 preferences 同步设置页改动，
+    // 避免键盘进程常驻期间仅靠 KeyboardPanel.aboutToAppear 一次同步导致状态滞留
+    this.waitFuncState().then((): void => {
+      this.syncSettingsOnResume();
+    });
     this.captureSystemClipboard('focus');
     nativeBridge.focusGained(this.core);
     client.getForward(64).then((text: string): void => {
@@ -1206,9 +1211,10 @@ export class WindCoreBridge {
 
   /** 设置页写入 preferences 后，在键盘面板出现时同步差异到 AppStorage 与核心，保证跨进程一致 */
   async syncSettingsOnResume(): Promise<void> {
-    if (this.appContext === undefined || AppStorage.get<boolean>('flypy_func_ready') !== true) {
+    if (this.appContext === undefined) {
       return;
     }
+    await this.waitFuncState();
     try {
       const funcPrefs = await preferences.getPreferences(this.appContext as Context, { name: FUNC_STORE_NAME });
       const raw = await funcPrefs.get(FUNC_STATE_KEY, '{}') as string;
