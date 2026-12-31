@@ -12,6 +12,7 @@ import { Context, Want } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
+import { pasteboard } from '@kit.BasicServicesKit';
 
 const CLIP_STORE_NAME: string = 'flypy_clipboard';
 const CLIP_STORE_KEY: string = 'clipboard_items';
@@ -356,6 +357,9 @@ export class WindCoreBridge {
   /** 核心当前编码与待补执行的鸿蒙直通码（核心 config.set("harmony.vt") 未登记时宿主兜底） */
   private lastCodeBuffer: string = '';
   private pendingVtCode: string = '';
+  /** 最近一次选区范围（KeyboardDelegate.selectionChange 同步），供 COPY 后折叠光标 */
+  private selectionBegin: number = 0;
+  private selectionEnd: number = 0;
 
   /** 尽早恢复功能态（不等待核心创建），让键盘面板首帧就拿到正确的浮动态/图标态 */
   restoreFuncStateEarly(context: Context): Promise<void> {
@@ -1206,24 +1210,91 @@ export class WindCoreBridge {
         this.selectCurrentLine();
         return;
       }
+      if (action === 'PASTE') {
+        this.pasteFromSystemPasteboard(client);
+        return;
+      }
       let ext: inputMethodEngine.ExtendAction = inputMethodEngine.ExtendAction.SELECT_ALL;
       if (action === 'CUT') {
         ext = inputMethodEngine.ExtendAction.CUT;
       } else if (action === 'COPY') {
         ext = inputMethodEngine.ExtendAction.COPY;
-      } else if (action === 'PASTE') {
-        ext = inputMethodEngine.ExtendAction.PASTE;
       }
       client.sendExtendAction(ext, (err: BusinessError): void => {
         if (err) {
           console.error(`[FlyPY] extendAction ${action} failed: ${JSON.stringify(err)}`);
         } else {
           console.info(`[FlyPY] extendAction ${action} ok`);
+          // 宿主复制落盘后再折叠选区，避免打断正在进行的复制
+          if (action === 'COPY') {
+            setTimeout((): void => {
+              this.collapseSelectionAfterCopy(client);
+            }, 150);
+          }
         }
       });
     } catch (err) {
       console.error(`[FlyPY] editorAction ${action} threw: ${JSON.stringify(err)}`);
     }
+  }
+
+  /** 同步当前选区范围（由 KeyboardDelegate.selectionChange 调用） */
+  updateSelectionRange(begin: number, end: number): void {
+    this.selectionBegin = begin;
+    this.selectionEnd = end;
+  }
+
+  /** COPY 成功后把选区折叠到末尾，避免编辑框一直保持选中高亮 */
+  private collapseSelectionAfterCopy(client: inputMethodEngine.InputClient): void {
+    const begin: number = this.selectionBegin;
+    const end: number = this.selectionEnd;
+    if (end <= begin || begin < 0) {
+      return;
+    }
+    try {
+      client.selectByRangeSync({ start: end, end: end });
+      console.info(`[FlyPY] copy collapseSelection [${begin},${end}] -> ${end}`);
+    } catch (err) {
+      console.warn(`[FlyPY] collapseSelection sync unavailable: ${JSON.stringify(err)}, try async`);
+      client.selectByRange({ start: end, end: end }).catch((err2: BusinessError): void => {
+        console.error(`[FlyPY] collapseSelection async failed: ${JSON.stringify(err2)}`);
+      });
+    }
+  }
+
+  /** 长按 v 粘贴：优先由输入法用已授权 READ_PASTEBOARD 自读系统剪贴板纯文本插入；否则回退宿主扩展动作 */
+  private pasteFromSystemPasteboard(client: inputMethodEngine.InputClient): void {
+    try {
+      const sp: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
+      if (!sp.hasDataSync()) {
+        console.info('[FlyPY] pasteFromPasteboard hasData=false');
+        return;
+      }
+      const data: pasteboard.PasteData = sp.getDataSync();
+      const count: number = data.getRecordCount();
+      for (let i = 0; i < count; i++) {
+        const rec: pasteboard.PasteDataRecord = data.getRecord(i);
+        if (rec.mimeType === pasteboard.MIMETYPE_TEXT_PLAIN) {
+          const text: string = rec.plainText;
+          if (text.length > 0) {
+            this.lastCommit = text;
+            client.insertText(text);
+            console.info(`[FlyPY] pasteFromPasteboard ok len=${text.length}`);
+            return;
+          }
+        }
+      }
+      console.warn('[FlyPY] pasteFromPasteboard no plain text, fallback extendAction');
+    } catch (err) {
+      console.warn(`[FlyPY] pasteFromPasteboard threw: ${JSON.stringify(err)}, fallback extendAction`);
+    }
+    client.sendExtendAction(inputMethodEngine.ExtendAction.PASTE, (err: BusinessError): void => {
+      if (err) {
+        console.error(`[FlyPY] extendAction PASTE failed: ${JSON.stringify(err)}`);
+      } else {
+        console.info(`[FlyPY] extendAction PASTE ok`);
+      }
+    });
   }
 
   /** 计算光标所在行的 [行首, 行尾] 全文绝对索引（不含换行符）；同步接口不可用时降级为异步 IPC */
