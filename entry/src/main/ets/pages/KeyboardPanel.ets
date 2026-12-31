@@ -921,12 +921,26 @@ struct KeyboardPanel {
           bridge.press(1, 0, 0, 0);
         }
         break;
-      case 'convenience':
+      case 'convenience': {
+        // 进入引导时先清掉上一次中文编码的 UI 残影：核心随单引号发来的 hide_candidates
+        // 若看到残留 frame/candidates，会把刚置起的 flypy_convenience_guide 误清，
+        // 使引导态连续字母与 shift 清屏图标失效。
+        const guideFrame: FlypyFrame = {
+          preedit: "'",
+          modeLabel: '',
+          composing: true,
+          hasCandidates: false,
+          page: 1,
+          totalPages: 1
+        };
+        AppStorage.setOrCreate<FlypyFrame>('flypy_frame', guideFrame);
         // 不建独立引导页：送单引号进入核心 quick_mix 便捷模式，编码区固定显示单引号前缀，
         // 候选区无核心候选时显示 1.=，有核心候选则有什么出什么（日期/农历/金额大写/算式）
         bridge.press(0, 0x27, 0, 0);
+        AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
         AppStorage.setOrCreate<boolean>('flypy_convenience_guide', true);
         break;
+      }
       case 'func':
         this.runFunction(action.value);
         break;
