@@ -11,7 +11,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { Context, Want } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
-import { preferences } from '@kit.ArkData';
+import { preferences, unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
 
 const CLIP_STORE_NAME: string = 'flypy_clipboard';
@@ -1263,31 +1263,92 @@ export class WindCoreBridge {
   }
 
   /** 长按 v 粘贴：优先由输入法用已授权 READ_PASTEBOARD 自读系统剪贴板纯文本插入；否则回退宿主扩展动作 */
-  private pasteFromSystemPasteboard(client: inputMethodEngine.InputClient): void {
+  /** 从 HTML 提取可见纯文本 */
+  private stripHtmlText(html: string): string {
+    return html
+      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      .replace(/<script[\s\S]*?<\/script>/gi, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/\r\n/g, '\n')
+      .trim();
+  }
+
+  /** 读取系统剪贴板纯文本：先旧 PasteData，再 API12+ UDMF 统一数据，便于定位格式与权限 */
+  private readClipboardPlainText(): string {
     try {
       const sp: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
       if (!sp.hasDataSync()) {
         console.info('[FlyPY] pasteFromPasteboard hasData=false');
-        return;
+        return '';
       }
+      // 通道 1：旧 PasteData 结构
       const data: pasteboard.PasteData = sp.getDataSync();
       const count: number = data.getRecordCount();
+      const mimeList: string[] = [];
       for (let i = 0; i < count; i++) {
         const rec: pasteboard.PasteDataRecord = data.getRecord(i);
+        mimeList.push(rec.mimeType);
         if (rec.mimeType === pasteboard.MIMETYPE_TEXT_PLAIN) {
           const text: string = rec.plainText;
           if (text.length > 0) {
-            this.lastCommit = text;
-            client.insertText(text);
-            console.info(`[FlyPY] pasteFromPasteboard ok len=${text.length}`);
-            return;
+            console.info(`[FlyPY] pasteFromPasteboard by PasteData.plainText len=${text.length}`);
+            return text;
           }
         }
       }
-      console.warn('[FlyPY] pasteFromPasteboard no plain text, fallback extendAction');
+      if (data.hasType(pasteboard.MIMETYPE_TEXT_PLAIN)) {
+        const primary: string = data.getPrimaryText();
+        if (primary.length > 0) {
+          console.info(`[FlyPY] pasteFromPasteboard by PasteData.primaryText len=${primary.length}`);
+          return primary;
+        }
+      }
+      console.warn(`[FlyPY] pasteFromPasteboard PasteData records=${count} mime=[${mimeList.join(',')}]`);
+      // 通道 2：API12+ UDMF 统一数据（备忘录等新型编辑控件写入的格式）
+      const ud: unifiedDataChannel.UnifiedData = sp.getUnifiedDataSync();
+      const records: Array<unifiedDataChannel.UnifiedRecord> = ud.getRecords();
+      const udTypes: string[] = [];
+      for (let i = 0; i < records.length; i++) {
+        const rec: unifiedDataChannel.UnifiedRecord = records[i];
+        const t: string = rec.getType();
+        udTypes.push(t);
+        if (t === uniformTypeDescriptor.UniformDataType.PLAIN_TEXT) {
+          const plain: string = (rec as unifiedDataChannel.PlainText).textContent;
+          if (plain.length > 0) {
+            console.info(`[FlyPY] pasteFromPasteboard by UDMF.PLAIN_TEXT len=${plain.length}`);
+            return plain;
+          }
+        } else if (t === uniformTypeDescriptor.UniformDataType.HTML) {
+          const htmlRec: unifiedDataChannel.HTML = rec as unifiedDataChannel.HTML;
+          const stripped: string = htmlRec.plainContent.length > 0
+            ? htmlRec.plainContent : this.stripHtmlText(htmlRec.htmlContent);
+          if (stripped.length > 0) {
+            console.info(`[FlyPY] pasteFromPasteboard by UDMF.HTML len=${stripped.length}`);
+            return stripped;
+          }
+        }
+      }
+      console.warn(`[FlyPY] pasteFromPasteboard UDMF records=${records.length} types=[${udTypes.join(',')}]`);
+      return '';
     } catch (err) {
       console.warn(`[FlyPY] pasteFromPasteboard threw: ${JSON.stringify(err)}, fallback extendAction`);
+      return '';
     }
+  }
+
+  private pasteFromSystemPasteboard(client: inputMethodEngine.InputClient): void {
+    const text: string = this.readClipboardPlainText();
+    if (text.length > 0) {
+      this.lastCommit = text;
+      client.insertText(text);
+      console.info(`[FlyPY] pasteFromPasteboard ok len=${text.length}`);
+      return;
+    }
+    console.warn('[FlyPY] pasteFromPasteboard no plain text, fallback extendAction');
     client.sendExtendAction(inputMethodEngine.ExtendAction.PASTE, (err: BusinessError): void => {
       if (err) {
         console.error(`[FlyPY] extendAction PASTE failed: ${JSON.stringify(err)}`);
