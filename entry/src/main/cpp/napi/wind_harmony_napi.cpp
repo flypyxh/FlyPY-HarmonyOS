@@ -321,8 +321,10 @@ extern "C" void wind_rust_hilog(int level, const char *tag, const char *msg) {
     if (msg == nullptr) {
         return;
     }
-    OH_LOG_Print(LOG_APP, static_cast<LogLevel>(level), 0xA00057,
-                 tag != nullptr ? tag : "WindRust", "%{public}s", msg);
+    const char *t = tag != nullptr ? tag : "WindRust";
+    // 0xA03D00 为本应用 JSAPP 域（hilog 按应用域放行）；0xA00057 作对照保留。
+    OH_LOG_Print(LOG_APP, static_cast<LogLevel>(level), 0xA03D00, t, "%{public}s", msg);
+    OH_LOG_Print(LOG_APP, static_cast<LogLevel>(level), 0xA00057, t, "%{public}s", msg);
 }
 
 EXTERN_C_START
