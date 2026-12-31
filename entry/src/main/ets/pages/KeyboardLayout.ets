@@ -539,21 +539,34 @@ function buildSymbolRows(defs: string[][], prefix: string, pairs: string[]): Row
   return out;
 }
 
+/** 功能键盘页 4×4：符号在上、文字在下；symbol 填默认态，运行时按功能状态动态替换。
+ *  列宽口径：5 个空白列与 4 个功能列交替排布（空白 12% ×5 + 功能 10% ×4 = 100%），
+ *  两端及功能列之间均等留白，空白列透明且不响应点击。 */
 function buildFunctionRows(): RowDef[] {
   const out: RowDef[] = [];
   for (let r = 0; r < FUNCTION_ROWS.length; r++) {
     const keys: KeyDef[] = [];
-    for (let c = 0; c < FUNCTION_ROWS[r].length; c++) {
-      const def = FUNCTION_ROWS[r][c];
-      const isBack = def.action === 'back';
+    for (let c = 0; c <= FUNCTION_ROWS[r].length; c++) {
       keys.push({
-        id: 'func_' + r + '_' + c,
-        slot: isBack ? 'function' : 'symbol',
-        weight: 25,
-        label: def.label,
-        hint: def.symbol,
-        actions: { tap: act('func', def.action, 0) }
+        id: 'func_gap_' + r.toString() + '_' + c.toString(),
+        slot: 'function',
+        weight: 12,
+        label: '',
+        hint: '',
+        actions: {}
       });
+      if (c < FUNCTION_ROWS[r].length) {
+        const def = FUNCTION_ROWS[r][c];
+        const isBack = def.action === 'back';
+        keys.push({
+          id: 'func_' + r.toString() + '_' + c.toString(),
+          slot: isBack ? 'function' : 'symbol',
+          weight: 10,
+          label: def.label,
+          hint: def.symbol,
+          actions: { tap: act('func', def.action, 0) }
+        });
+      }
     }
     out.push({ leadWeight: 0, tailWeight: 0, keys: keys });
   }

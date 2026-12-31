@@ -3,8 +3,8 @@ import { inputMethodEngine } from '@kit.IMEKit';
 import { FloatingWindowMetrics, floatingWindowMetrics, FlypyCandidateItem, FlypyFrame, WindCoreBridge } from '../inputmethod/WindCoreBridge';
 import { DAY_PALETTE, NIGHT_PALETTE, PaintSpec, PaletteDef } from './SkinPalette';
 
-/** 浮窗跟随光标时整体右移的量（vp）：居中压在光标上会挡住输入点，略偏右更不挡字。 */
-const FOLLOW_SHIFT_VP: number = 10;
+/** 浮窗左缘对齐光标时的额外右移量（vp）：0 表示左缘严格贴齐光标。 */
+const FOLLOW_SHIFT_VP: number = 0;
 
 const EMPTY_FRAME: FlypyFrame = {
   preedit: '',
@@ -41,6 +41,15 @@ struct FloatingCandidate {
     return p.image === null && p.color.length > 0 ? p.color : '#00000000';
   }
 
+  /** 浮窗表面色：淡然用皮肤底色；小鹤皮肤底色透明时补半透明卡片底，配合阴影与描边显出立体感 */
+  private candidateSurfaceColor(): string {
+    const bg: string = this.paintColor(this.palette.candidateBg);
+    if (bg !== '#00000000') {
+      return bg;
+    }
+    return this.dark ? '#E82A2D35' : '#E8F5F7FA';
+  }
+
   /** 只有正在输入（编码/候选/引导态）时才需要露出浮窗 */
   private hasInput(): boolean {
     return this.frame.preedit.length > 0 || this.candidates.length > 0 || this.convenienceGuide;
@@ -64,7 +73,7 @@ struct FloatingCandidate {
       this.embed, this.convenienceGuide);
   }
 
-  /** 按光标坐标定位：手机优先光标上方，上方空间不足放下方；平板放光标下方。 */
+  /** 按光标坐标定位：浮窗左缘对齐光标；手机优先光标上方，上方空间不足放下方；平板放光标下方。 */
   private reposition(panel: inputMethodEngine.Panel): void {
     try {
       const disp = display.getDefaultDisplaySync();
@@ -78,7 +87,7 @@ struct FloatingCandidate {
         const cy = Number(parts[1]);
         const ch = Number(parts[2]);
         if (!isNaN(cx) && !isNaN(cy) && !isNaN(ch)) {
-          x = Math.max(0, Math.min(cx - Math.round(m.w / 2) + Math.round(FOLLOW_SHIFT_VP * density), disp.width - m.w));
+          x = Math.max(0, Math.min(cx + Math.round(FOLLOW_SHIFT_VP * density), disp.width - m.w));
           const above = cy - m.h - Math.round(8 * density);
           const below = cy + ch + Math.round(8 * density);
           y = this.isPhone
@@ -241,8 +250,15 @@ struct FloatingCandidate {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.paintColor(this.palette.candidateBg))
+    .backgroundColor(this.candidateSurfaceColor())
     .borderRadius(14)
+    .border({ width: 1, color: this.dark ? '#33FFFFFF' : '#408896A8' })
+    .shadow({
+      radius: 14,
+      color: this.dark ? '#99000000' : '#44000000',
+      offsetX: 0,
+      offsetY: 5
+    })
     .padding({ left: 4, right: 4, top: 2, bottom: 2 })
   }
 }

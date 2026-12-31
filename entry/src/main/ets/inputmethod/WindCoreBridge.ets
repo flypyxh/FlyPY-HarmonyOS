@@ -263,6 +263,24 @@ function vtHarmonyActions(code: string, text: string): string[] {
   return found === undefined ? [] : found;
 }
 
+/** 直通码若只有唯一候选且该候选只有单一 OpenUrl 动作，返回其 URL；否则返回空串。
+ *  用于核心 config.set("harmony.vt") 未登记时的宿主兜底（xhrm/xhgw/xhwp/orm/oif）。 */
+function harmonySingleOpenUrl(code: string): string {
+  const byText: Record<string, string[]> | undefined = VT_HARMONY_ACTIONS[code];
+  if (byText === undefined) {
+    return '';
+  }
+  const texts: string[] = Object.keys(byText);
+  if (texts.length !== 1) {
+    return '';
+  }
+  const actions: string[] | undefined = byText[texts[0]];
+  if (actions === undefined || actions.length !== 1 || !actions[0].startsWith('OpenUrl:')) {
+    return '';
+  }
+  return actions[0].slice('OpenUrl:'.length);
+}
+
 /** 仅当词面在整张鸿蒙动作表中全局唯一时按文本兜底，避免 frame.preedit 异常时误命中 [关闭] 等通用词面。 */
 function vtHarmonyActionsUniqueByText(text: string): string[] {
   const codes: string[] = Object.keys(VT_HARMONY_ACTIONS);
@@ -335,6 +353,9 @@ export class WindCoreBridge {
   private funcPrefs?: preferences.Preferences;
   private funcStateInited: boolean = false;
   private funcStatePromise?: Promise<void>;
+  /** 核心当前编码与待补执行的鸿蒙直通码（核心 config.set("harmony.vt") 未登记时宿主兜底） */
+  private lastCodeBuffer: string = '';
+  private pendingVtCode: string = '';
 
   /** 尽早恢复功能态（不等待核心创建），让键盘面板首帧就拿到正确的浮动态/图标态 */
   restoreFuncStateEarly(context: Context): Promise<void> {
@@ -648,6 +669,16 @@ export class WindCoreBridge {
       } else if (env.type === 'toast') {
         const toast = env.data as ToastData;
         console.info(`[FlyPY] toast: ${toast.text}`);
+        // 核心 config.set("harmony.vt", ...) 报「未登记的配置键」时按刚消费的直通码补开网页
+        if (toast.text.includes('未登记的配置键') && this.pendingVtCode.length > 0) {
+          const code: string = this.pendingVtCode;
+          this.pendingVtCode = '';
+          const url: string = harmonySingleOpenUrl(code);
+          if (url.length > 0) {
+            console.warn(`[FlyPY] harmony vt fallback by code=${code}`);
+            this.openUrl(url);
+          }
+        }
       }
     } catch (err) {
       console.error(`[FlyPY] onEvent failed: ${JSON.stringify(err)}`);
@@ -681,6 +712,8 @@ export class WindCoreBridge {
     if (this.client === undefined) {
       return;
     }
+    const beforeCode: string = this.lastCodeBuffer;
+    this.pendingVtCode = '';
     try {
       const result = JSON.parse(json) as KeyResult;
       const ops: EditOp[] = result.ops;
@@ -688,6 +721,28 @@ export class WindCoreBridge {
       for (let i = 0; i < ops.length; i++) {
         const op: EditOp = ops[i];
         this.applyOp(op);
+      }
+      // 便捷引导态下连续输入字母（如 'a → 'aa）若核心暂未出候选，只会发 hide_candidates 而不发
+      // candidates，frame.preedit 会停在上一次有候选的编码；SetComposition 的 text 即核心当前完整编码，
+      // 在此同步，保证浮窗编码区随每次击键连续刷新（支持引导态连续出字母）。
+      if (AppStorage.get<boolean>('flypy_convenience_guide') === true) {
+        for (let i = 0; i < ops.length; i++) {
+          if (ops[i].kind === 1 && ops[i].text.startsWith("'")) {
+            const cur = AppStorage.get<FlypyFrame>('flypy_frame');
+            const base = cur === undefined ? EMPTY_FRAME : cur;
+            const updated: FlypyFrame = {
+              preedit: ops[i].text,
+              modeLabel: base.modeLabel,
+              composing: true,
+              hasCandidates: base.hasCandidates,
+              page: base.page,
+              totalPages: base.totalPages
+            };
+            AppStorage.setOrCreate<FlypyFrame>('flypy_frame', updated);
+            console.info(`[FlyPY] guide preedit sync=${ops[i].text}`);
+            break;
+          }
+        }
       }
       // 便捷引导态下核心一旦 Commit(kind=0，如计算结果/金额大写/日期上屏)，说明本轮编码已消费；
       // 必须立即结束引导并清空帧与候选，否则随后 hide_candidates 会被 guideComposing 守卫误判为
@@ -708,6 +763,16 @@ export class WindCoreBridge {
       // 核心声明未消费且未给编辑指令（英文模式/未绑定键直通）：由宿主原样上屏。
       if (!result.consumed && ops.length === 0 && kind !== undefined) {
         this.applyPassthrough(kind, ch === undefined ? 0 : ch, shifted === undefined ? 0 : shifted);
+      }
+      // 记录本键刚消费完的直通码（如 xhrm/xhgw），供核心报「未登记的配置键」时宿主补执行
+      if (result.consumed && this.lastCodeBuffer.length === 0 &&
+        (kind === 0 || kind === 4) && ch !== undefined) {
+        const typed: string = (beforeCode + String.fromCodePoint(ch)).replace(/^'/, '');
+        // 仅补执行单一 OpenUrl 直通码（xhrm/xhgw/xhwp/orm/oif），避免多选配置码误执行首项
+        if (harmonySingleOpenUrl(typed).length > 0) {
+          this.pendingVtCode = typed;
+          console.info(`[FlyPY] harmony vt code consumed=${typed}`);
+        }
       }
     } catch (err) {
       const e = err as Error;
@@ -771,6 +836,7 @@ export class WindCoreBridge {
         client.insertText(op.text);
         break;
       case 1: { // SetComposition：嵌入编码才送输入窗预上屏，默认非嵌入只由候选栏显示
+        this.lastCodeBuffer = op.text;
         const embed = AppStorage.get<boolean>('flypy_embed_preedit') === true;
         if (!embed || op.text.length === 0) {
           this.clearPreview();

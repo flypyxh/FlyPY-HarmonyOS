@@ -893,6 +893,12 @@ struct KeyboardPanel {
         this.switchLayer('clip');
         break;
       case 'shift':
+        // 便捷引导态下 shift 转为清屏键：清引导帧/候选/编码并退出引导，不切换大小写
+        if (this.convenienceGuide) {
+          WindCoreBridge.getInstance().clearCode(this.frame.preedit.length);
+          console.warn('[FlyPY] shift clear on convenience guide');
+          break;
+        }
         if (this.chineseMode) {
           this.onShiftChineseTap();
         } else {
@@ -1195,7 +1201,7 @@ struct KeyboardPanel {
       this.runAction(key.actions.doubleTap, key);
       return;
     }
-    if (key.id === 'shift' && !this.chineseMode && !this.shiftLocked &&
+    if (key.id === 'shift' && !this.chineseMode && !this.shiftLocked && !this.convenienceGuide &&
       this.lastTapId === 'shift' && now - this.lastTapTime <= SHIFT_DOUBLE_TAP_MS) {
       this.lastTapTime = 0;
       this.lastTapId = '';
@@ -1369,13 +1375,13 @@ struct KeyboardPanel {
     return $$.key.id === 'period' || $$.key.id === 'comma' ? 18 : 8;
   }
 
-  /** shift 前景按状态取：有候选清屏 > 大写锁定 > 英文首字母大写 > 常态 */
+  /** shift 前景按状态取：便捷引导/有候选清屏 > 大写锁定 > 英文首字母大写 > 常态 */
   private shiftIcon(): string {
     return this.shiftIconOf(this.chineseMode, this.shiftLocked, this.shiftOnce);
   }
 
   private shiftIconOf(chinese: boolean, locked: boolean, once: boolean): string {
-    if (this.candidates.length > 0 || this.frame.preedit.length > 0) {
+    if (this.convenienceGuide || this.candidates.length > 0 || this.frame.preedit.length > 0) {
       return iconOf(this.icons, 'esc');
     }
     if (locked) {
@@ -1392,7 +1398,7 @@ struct KeyboardPanel {
   }
 
   private shiftLabelOf(chinese: boolean, locked: boolean, once: boolean): string {
-    if (this.candidates.length > 0 || this.frame.preedit.length > 0) {
+    if (this.convenienceGuide || this.candidates.length > 0 || this.frame.preedit.length > 0) {
       return '清';
     }
     if (locked) {
@@ -1431,15 +1437,22 @@ struct KeyboardPanel {
     }
   }
 
-  /** 从源图 npTc 九宫格块读出的四角固定像素；ArkUI 不自动读 npTc，需显式 resizable */
+  /** 从源图 npTc 九宫格块读出的四角固定像素；ArkUI 不自动读 npTc，需显式 resizable。
+   *  小鹤皮肤按钮左右透明边由 7px 收至 4px（裁去左右各 3px 透明列），其固定切片同步各减 3px；
+   *  淡然皮肤图未改动，切片保持原值。 */
   private ninePatchSliceOf(name: string): NinePatchSlice {
-    if (name.startsWith('kgb')) {
-      return { left: '178px', right: '178px', top: '47px', bottom: '47px' };
+    const xh: boolean = name.startsWith('xh_');
+    if (name.indexOf('kgb') >= 0) {
+      const v: string = xh ? '175px' : '178px';
+      return { left: v, right: v, top: '47px', bottom: '47px' };
     }
-    if (name.startsWith('key')) {
-      return { left: '49px', right: '45px', top: '47px', bottom: '47px' };
+    if (name.indexOf('key') >= 0) {
+      return xh
+        ? { left: '46px', right: '42px', top: '47px', bottom: '47px' }
+        : { left: '49px', right: '45px', top: '47px', bottom: '47px' };
     }
-    return { left: '55px', right: '55px', top: '47px', bottom: '47px' };
+    const v: string = xh ? '52px' : '55px';
+    return { left: v, right: v, top: '47px', bottom: '47px' };
   }
 
   /** 键帽背景绘制参数由普通方法提供：@Builder 内不可声明局部变量，且必须直读 @State
