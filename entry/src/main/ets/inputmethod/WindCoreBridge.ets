@@ -617,6 +617,13 @@ export class WindCoreBridge {
       const env = JSON.parse(json) as CoreEvent;
       if (env.type === 'candidates') {
         const data = env.data as CandidateUpdate;
+        // 直通动作窗口内核心可能异步补发旧编码的 candidates（如重载前的 preedit=oq/o），
+        // 不能让它解除 directHold，也不能把残影编码写回 UI；否则紧随其后的 hide_candidates
+        // 会照常收起浮窗，表现为键盘「收敛再弹出」。窗口到期后由 setTimeout 解除抑制。
+        if (WindCoreBridge.directHold) {
+          console.info(`[FlyPY] candidates suppressed during direct action preedit=${data.preedit} has=${data.has_candidates}`);
+          return;
+        }
         // 新编码/候选到达说明用户已开始下一轮输入，解除直通抑制并正常刷新
         if (data.preedit.length > 0 || data.has_candidates) {
           WindCoreBridge.directHold = false;
@@ -963,9 +970,16 @@ export class WindCoreBridge {
           AppStorage.setOrCreate<boolean>('flypy_split_on', on);
           this.saveFunctionState('flypy_split_on', on);
         }
-        // SchemaDictSet 已在核心侧 live 翻转扩展层（set_dict_enabled_live），
-        // 无需 ConfigReloadAsync；其余写盘类动作仍需重载刷新引擎/ConfigBundle。
-        if (!act.startsWith('SchemaDictSet:')) {
+        // SchemaDictSet 已在核心侧 live 翻转扩展层（set_dict_enabled_live）；
+        // SchemaSet:engine.codetable.split_input 已由核心 live 生效并返回 {"ok":true}（oqf 切分开关），
+        // 均无需 ConfigReloadAsync。真机上 ConfigReloadAsync 的后台线程 flypy-cfg-reloa 会
+        // SIGSEGV 导致 IME 扩展进程被杀重启、键盘会话收敛再弹出，务必避开这类 live 项。
+        // 其余写盘类动作仍需重载刷新引擎/ConfigBundle。
+        const isLiveAction: boolean =
+          act.startsWith('SchemaDictSet:') ||
+          act === 'SchemaSet:engine.codetable.split_input=true' ||
+          act === 'SchemaSet:engine.codetable.split_input=false';
+        if (!isLiveAction) {
           needReload = true;
         }
       }
@@ -978,7 +992,7 @@ export class WindCoreBridge {
     setTimeout((): void => {
       WindCoreBridge.directHold = false;
     }, 900);
-    console.info(`[FlyPY] harmony vt applied: ${actions.join('; ')}`);
+    console.info(`[FlyPY] harmony vt applied: ${actions.join('; ')} reload=${needReload}`);
   }
 
   selectCandidate(index: number): void {
