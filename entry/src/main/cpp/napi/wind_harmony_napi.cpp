@@ -122,6 +122,8 @@ napi_value Version(napi_env env, napi_callback_info info) {
 }
 
 napi_value CreateCore(napi_env env, napi_callback_info info) {
+    OH_LOG_Print(LOG_APP, LOG_WARN, 0xA03D00, "WindRustNapi", "%{public}s",
+                 "[cfg-reload-diag] NAPI CreateCore enter, direct OH_LOG_Print check");
     size_t argc = 5;
     napi_value argv[5] = {};
     if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 4) {
