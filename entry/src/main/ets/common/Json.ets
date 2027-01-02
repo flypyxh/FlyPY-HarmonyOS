@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：移植自 flypyxh/WindInputHarmony（MPL-2.0），未改动
 // JSON 文本的类型化读取与改写。
 //
 // 绑定层（同步、核心命令）都是「JSON 文本进出」。ArkTS 里 `JSON.parse` 得到 Object，不能直接点属性，

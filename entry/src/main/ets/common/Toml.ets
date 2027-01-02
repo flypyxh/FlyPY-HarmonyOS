@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：移植自 flypyxh/WindInputHarmony（MPL-2.0），未改动
 // TOML 解析结果的类型化读取。
 //
 // ArkTS 里不解析 TOML：文本经绑定层 `tomlToJson`（Rust toml crate，与核心同一份解析器）转成 JSON，

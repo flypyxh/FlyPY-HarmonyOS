@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：品牌改为小鹤音形；移除清风 TestPadView 与试一试页
 // 设置首页（对应安卓 SettingsActivity.kt 的 HomeScreen）：「开始使用」三行 + 按段列出各一级页。
 //
 // 「启用输入法」「切换输入法」都去系统的输入法设置页（见 openImeSettings）：启用列表与默认输入法都在那里。
@@ -9,8 +10,7 @@ import { SettingPage } from '../SettingsManifest';
 import { SEGMENT_TITLES, SegmentTitle, pageSummary } from '../SettingsScreens';
 import { ImeStatusNote } from './ManifestScreens';
 import { START_PAGE, START_TITLE, startHighlight, startSummary } from '../SettingsLayout';
-import { TestPadView } from './TestPadView';
-import { NavRow, SCard, SmallTitle } from './SettingsChrome';
+import { NoteCard, NavRow, SCard, SmallTitle } from './SettingsChrome';
 import { SettingsNav } from './SettingsNav';
 import { ImeLink, SettingsSession, SettingsState, slog } from './SettingsSession';
 import { SettingsSymbols, pageSymbol } from './SettingsSymbols';
@@ -80,12 +80,9 @@ struct ImeSetupRows {
   }
 }
 
-/** 开始使用页里测试台的高度：放得下场景分段、说明、几条对话与输入栏 */
-const START_PAD_HEIGHT: number = 400;
-
 /**
- * 分栏右栏的「开始使用」页：启用 / 切换两行 + 直接嵌一个测试台，不必再开盖满窗口的试一试页。
- * 测试台定高（页面整体可滚动，里面的对话列表要有界），不抢焦点，点输入框才弹键盘。
+ * 分栏右栏的「开始使用」页：启用 / 切换两行 + 试打提示。
+ * 小鹤版没有清风的 TestPadView，直接到任意输入框唤起小鹤键盘试打。
  */
 @Component
 export struct StartScreen {
@@ -99,12 +96,7 @@ export struct StartScreen {
       if (needImeNote(this.st)) {
         ImeStatusNote()
       }
-      SmallTitle({ text: '试一试' })
-      SCard() {
-        TestPadView({ embedded: true })
-          .height(START_PAD_HEIGHT)
-          .padding({ top: 12 })
-      }
+      NoteCard({ text: '在任意输入框唤起小鹤键盘即可试打；打字时按功能键盘「设置」键可随时回到本页。' })
     }
     .width('100%')
   }
@@ -147,18 +139,11 @@ export struct HomeScreen {
         SmallTitle({ text: '开始使用' })
         SCard() {
           ImeSetupRows()
-          NavRow({
-            title: '试一试',
-            summary: '普通 / 搜索 / 数字 / 密码 / 句子五种场景的输入框',
-            icon: SettingsSymbols.tryIt,
-            onTap: (): void => {
-              this.getUIContext().getRouter().pushUrl({ url: 'pages/TestPad' });
-            },
-          })
         }
         if (needImeNote(this.st)) {
           ImeStatusNote()
         }
+        NoteCard({ text: '在任意输入框唤起小鹤键盘即可试打；打字时按功能键盘「设置」键可随时回到本页。' })
       }
       ForEach(SEGMENT_TITLES, (seg: SegmentTitle) => {
         if (this.pagesOf(seg).length > 0) {

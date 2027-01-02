@@ -1,8 +1,7 @@
+// 小鹤音形鸿蒙适配：移除清风词库短语分支，保留槽位分派
 // 一屏（NavDestination）：标题栏 + 可滚动内容，按路由分派到清单页或登记的代码区块。
 // 对应安卓 SettingsActivity.kt 的 Screen 与 SettingsApp 里按 Route 分派的 when。
-import { DICT_PHRASES, moreSectionOf } from '../SettingsActivity';
-import { isPhraseSetDetail } from '../DictPagesLogic';
-import { PhraseSetPage } from './PhrasesScreen';
+import { moreSectionOf } from '../SettingsActivity';
 import { guardBack, MoreScreen, PageScreen, ScreenChrome, SlotList, SubScreen } from './ManifestScreens';
 import { TitleBar } from './SettingsChrome';
 import { common } from '@kit.AbilityKit';
@@ -12,8 +11,9 @@ import { StartScreen } from './HomeScreen';
 import { Route, SettingsNav, SlotKey, hasSlot, prefixSlotKey } from './SettingsNav';
 
 /**
- * 路由 → 内容（顺序同安卓）：分栏的开始使用页 → 整页代码画（数据同步）→ 一级页 → 按前缀登记的二级页（方案设置 `scheme:<id>`）→
- * 登记的详情页（快捷候选来源）→「更多设置」→ 登记的二级页（我的词条、隐私政策…）→ 清单分组页
+ * 路由 → 内容：分栏的开始使用页 → 整页代码画 → 一级页 → 按前缀登记的二级页 →
+ * 登记的详情页 →「更多设置」→ 登记的二级页 → 清单分组页。
+ * 小鹤适配版不引入清风词库/短语模块，保留槽位分派即可。
  */
 @Component
 struct ScreenBody {
@@ -40,8 +40,6 @@ struct ScreenBody {
       PageScreen({ route: this.route })
     } else if (prefixSlotKey(this.route.page, this.route.sub) !== null) {
       SlotList({ slotKey: prefixSlotKey(this.route.page, this.route.sub) as string, route: this.route })
-    } else if (this.route.sub === DICT_PHRASES && isPhraseSetDetail(this.route.detail)) {
-      PhraseSetPage({ detail: this.route.detail as string })
     } else if (this.route.detail !== null && hasSlot(this.detailKey())) {
       SlotList({ slotKey: this.detailKey(), route: this.route })
     } else if (moreSectionOf(this.route.detail) !== null) {

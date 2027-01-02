@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：移植自 flypyxh/WindInputHarmony（MPL-2.0），未改动
 // 代码画的区块（皮肤、键位、数字键盘符号）共用的小工具：等设置会话把输入法进程连上、配置读完。
 // 安卓无对应：安卓设置页与服务同进程，进页面就能读文件；这里要先连输入法进程才有 RPC 可用。
 import { SettingsSession } from './SettingsSession';

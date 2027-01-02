@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：移植自 flypyxh/WindInputHarmony（MPL-2.0），未改动
 // 设置页图标（对应安卓 settings/SettingsIcons.kt 的图标映射部分）。
 //
 // 安卓只用 miuix-icons 一套（线条与 miuix 组件同源）；鸿蒙对应地只用系统 HM Symbol（sys.symbol.*），

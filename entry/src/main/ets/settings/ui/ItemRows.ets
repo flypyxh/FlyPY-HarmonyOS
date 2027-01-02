@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：品牌文案改为小鹤音形
 // 清单项的行：按类型画开关 / 滑块 / 下拉 / 文本框（对应安卓 SettingsActivity.kt 的 ItemRow、IntRow、
 // SelectRow、ToggleGridCard、预览，TextRow.kt 的 TextRow）。
 //

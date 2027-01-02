@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：移植自 flypyxh/WindInputHarmony（MPL-2.0），未改动
 // 设置主界面里的纯函数与常量（移植自安卓 settings/SettingsActivity.kt 与 KeymapEditorSection.kt 的
 // 路由常量）。Activity、Compose 页面、系统输入法查询都留给 UI 层。
 

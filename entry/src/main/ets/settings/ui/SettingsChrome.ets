@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：移植自 flypyxh/WindInputHarmony（MPL-2.0），未改动
 // 设置页的外框零件与通用行（对应安卓 settings/SettingsChrome.kt：标题栏「恢复默认」、对话框按钮、ⓘ 说明；
 // SettingsActivity.kt 的 NavRow / ToggleLine / TitleWithInfo / SectionTitle；miuix 的 Card / SmallTitle /
 // BasicComponent / ArrowPreference / SwitchPreference 的外观）。

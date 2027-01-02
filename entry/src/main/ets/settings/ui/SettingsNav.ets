@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：移植自 flypyxh/WindInputHarmony（MPL-2.0），未改动
 // 设置页的路由与「代码画区块」的注册点（对应安卓 SettingsActivity.kt 的 Route、PageScreen / SubScreen
 // 里按页 id、组名分派的 when 分支）。注册方式见 docs/settings-ui.md。
 //

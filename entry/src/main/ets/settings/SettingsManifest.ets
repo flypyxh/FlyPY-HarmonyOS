@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：移植自 flypyxh/WindInputHarmony（MPL-2.0），未改动
 // 设置清单的数据模型与解析（移植自安卓 settings/SettingsManifest.kt）。
 //
 // 清单文件 rawfile/data/settings_manifest.toml 与安卓逐字同步。ArkTS 里不解析 TOML：入参是调用方

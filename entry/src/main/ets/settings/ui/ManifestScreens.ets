@@ -1,3 +1,4 @@
+// 小鹤音形鸿蒙适配：品牌文案改为小鹤音形
 // 清单驱动的页面（对应安卓 SettingsActivity.kt 的 PageScreen / SubScreen / MoreScreen / PageResetInTitle）：
 // 一级页按分组列卡（项多的页每组一个二级入口），二级页列一组的卡片（按 card 再分卡、勾选网格），进阶项收进
 // 「更多设置」。代码画的区块按 SettingsNav 的注册点插在固定位置。
