@@ -13,6 +13,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { preferences, unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { FlypyRpcServer } from '../ipc/FlypyRpcServer';
 
 const CLIP_STORE_NAME: string = 'flypy_clipboard';
 const CLIP_STORE_KEY: string = 'clipboard_items';
@@ -379,6 +380,11 @@ export class WindCoreBridge {
     return WindCoreBridge.INSTANCE;
   }
 
+  /** 供 IPC 服务端读取当前核心句柄（核心构造期间为 undefined） */
+  coreHandle(): HarmonyCore | undefined {
+    return this.core;
+  }
+
   /**
    * 直通动作（oqf/ovj/owm 等 SchemaSet/ConfigSet 类）执行期间的一次性视觉抑制。
    * 核心重载会发 hide_candidates，安卓版对此只在 UI 层清空候选条、不收起键盘；
@@ -400,6 +406,10 @@ export class WindCoreBridge {
     if (context !== undefined) {
       this.appContext = context as InputMethodExtensionContext;
     }
+    FlypyRpcServer.get().start(
+      (): HarmonyCore | undefined => this.coreHandle(),
+      (): Promise<void> => this.syncSettingsOnResume()
+    );
     AppStorage.setOrCreate<FlypyFrame>('flypy_frame', EMPTY_FRAME);
     AppStorage.setOrCreate<FlypyCandidateItem[]>('flypy_candidates', []);
     AppStorage.setOrCreate<boolean>('flypy_chinese', true);

@@ -1,9 +1,9 @@
-// 设置 App 的会话（小鹤适配版：清风 UI 骨架 + 小鹤 preferences 后端）。
-// 原清风版本一切读写经 RPC 交给输入法进程；路线 A 不移植 ipc/，改为：
+// 设置 App 的会话（小鹤适配版：清风 UI 骨架 + 小鹤 preferences 后端 + IPC 通道）。
 // - 清单来自 rawfile/data/settings_manifest.toml（经 tomlToJson 解析）；
 // - 设置值来自 FlypyPrefs（flypy_function_state/switches），与输入法扩展共享；
-// - 引擎类开关由 WindCoreBridge.syncSettingsOnResume() 在下次弹键盘时同步到核心。
-// 小鹤适配：仅保留清风 SettingsSession 的界面契约（state / values / nav / toast / ItemWriter）。
+// - IPC 在线时写入后触发输入法进程 runtime.syncSettings 即时同步；离线时由
+//   WindCoreBridge.syncSettingsOnResume() 在下次弹键盘时兜底同步。
+// 小鹤适配：保留清风 SettingsSession 的界面契约（state / values / nav / toast / ItemWriter）。
 import { bundleManager, common, Want } from '@kit.AbilityKit';
 import { inputMethod } from '@kit.IMEKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
@@ -16,6 +16,8 @@ import { ImeSetup, imeSetupOf } from '../SettingsActivity';
 import { SettingItem, SettingsManifestData, parseManifest } from '../SettingsManifest';
 import { HomeSummaryState } from '../SettingsScreens';
 import { SettingsValues } from '../SettingsValues';
+import { FlypyRpcClient, ImeProcessState } from '../../ipc/FlypyRpcClient';
+import { ImeStatus, M_SYNC_SETTINGS } from '../../ipc/FlypyRpcMethods';
 
 const DOMAIN = 0x0057;
 const TAG = 'FlypySettings';
@@ -51,6 +53,8 @@ export class SettingsState {
   enabledSchemas: number = 1;
   slowSwitching: string | null = null;
   todayChars: number | null = null;
+  /** 输入法进程 IPC 探活结果；null 表示尚未连通或进程不在 */
+  imeStatus: ImeStatus | null = null;
 }
 
 /** 行控件的写入口 */
@@ -169,6 +173,24 @@ export class SettingsSession implements ItemWriter {
       this.state.link = ImeLink.CONNECTING;
     }
     await this.loadAll();
+    // IPC 探活放在后面：偏好先让界面可用，核心状态随后异步补上
+    this.probeIme();
+  }
+
+  /** 经 IPC 确认输入法进程在并取一次状态；失败不影响设置页基本功能 */
+  private async probeIme(): Promise<void> {
+    try {
+      const client = FlypyRpcClient.get();
+      const st = await client.ensureImeProcess(false);
+      if (st === ImeProcessState.RUNNING || st === ImeProcessState.STARTED) {
+        this.state.imeStatus = await client.ping();
+        slog('rpc ping ok pid=' + this.state.imeStatus.pid + ' coreReady=' + this.state.imeStatus.coreReady);
+      } else {
+        slog('rpc ensure state=' + st);
+      }
+    } catch (e) {
+      slog('rpc ensure failed: ' + errText(e));
+    }
   }
 
   /** 读小鹤 preferences 并填充 SettingsValues */
@@ -194,9 +216,19 @@ export class SettingsSession implements ItemWriter {
     }
   }
 
-  /** 离开设置页：路线 A 没有输入法进程绑定可释放 */
+  /** 离开设置页：释放 IPC 探活时持有的输入客户端绑定 */
   release(): void {
-    // no-op
+    FlypyRpcClient.get().releaseImeProcess();
+  }
+
+  /** 偏好落盘后经 IPC 让输入法进程立刻比对同步；不在线时由弹键盘兜底 */
+  private notifyImeSync(): void {
+    if (this.state.imeStatus === null) {
+      return;
+    }
+    FlypyRpcClient.get().call(M_SYNC_SETTINGS, '{}')
+      .then((t: string): void => slog('rpc syncSettings ' + t))
+      .catch((e: Error): void => slog('rpc syncSettings failed: ' + e.message));
   }
 
   // ── 读写 ──────────────────────────────────────────────────────
@@ -207,11 +239,13 @@ export class SettingsSession implements ItemWriter {
       this.toast(err);
     }
     this.bump();
+    this.notifyImeSync();
   }
 
   async commit(item: SettingItem, value: Object): Promise<string | null> {
     const err = this.values.set(item, value);
     this.bump();
+    this.notifyImeSync();
     return err;
   }
 
