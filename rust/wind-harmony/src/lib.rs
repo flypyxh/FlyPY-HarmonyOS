@@ -619,7 +619,7 @@ fn dispatch_dict_command(core: &Arc<MobileCore>, spec: &str) -> *mut c_char {
         None => (spec, ""),
     };
     let args_json = if rest.is_empty() { "{}" } else { rest };
-    let args: serde_json::Value = match serde_json::from_str(args_json) {
+    let args: serde_json::Value = match serde_json::from_str::<serde_json::Value>(args_json) {
         Ok(v) if v.is_object() => v,
         _ => return error_json("Dict 参数不是合法 JSON 对象".to_string()),
     };
@@ -638,7 +638,7 @@ fn dispatch_dict_command(core: &Arc<MobileCore>, spec: &str) -> *mut c_char {
                         })).collect::<Vec<_>>()
                     }))
                 }
-                (Err(e), _) | (_, Err(e), _) | (_, _, Err(e)) => Err(e),
+                (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => Err(e),
             }
         }
         "add" => match (dict_str(&args, "code", true), dict_str(&args, "text", true)) {
