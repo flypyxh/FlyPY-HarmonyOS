@@ -9,7 +9,7 @@ import { inputMethod } from '@kit.IMEKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { util } from '@kit.ArkTS';
-import { tomlToJson } from 'libwind_harmony.so';
+import nativeBridge from 'libwind_harmony_napi.so';
 import { TomlTable } from '../../common/Toml';
 import { FlypyPrefs } from '../FlypyPrefs';
 import { ImeSetup, imeSetupOf } from '../SettingsActivity';
@@ -27,7 +27,7 @@ export function slog(msg: string): void {
 }
 
 export function parseToml(text: string): TomlTable {
-  return JSON.parse(tomlToJson(text)) as TomlTable;
+  return JSON.parse(nativeBridge.tomlToJson(text)) as TomlTable;
 }
 
 /** 输入法进程的连接状态（界面用）：路线 A 仅用 CONNECTING / READY / FAILED 提示加载态 */
