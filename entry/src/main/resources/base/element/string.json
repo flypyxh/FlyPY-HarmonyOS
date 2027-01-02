@@ -1,0 +1,11 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "小鹤音形输入法主模块" },
+    { "name": "EntryAbility_desc", "value": "小鹤音形" },
+    { "name": "EntryAbility_label", "value": "小鹤音形" },
+    { "name": "WindInputMethodAbility_desc", "value": "小鹤音形输入法" },
+    { "name": "WindInputMethodAbility_label", "value": "小鹤音形" },
+    { "name": "subtype_xh", "value": "小鹤音形" },
+    { "name": "read_pasteboard_reason", "value": "用于用户主动粘贴时读取剪贴板文本内容" }
+  ]
+}

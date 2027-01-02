@@ -1,0 +1,7 @@
+target/
+ohos-sdk/
+*.hap
+*.app
+local.properties
+build-profile.json5
+.DS_Store

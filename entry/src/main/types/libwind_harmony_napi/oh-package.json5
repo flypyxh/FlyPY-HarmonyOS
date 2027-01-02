@@ -1,0 +1,4 @@
+{
+  "name": "libwind_harmony_napi.so",
+  "types": "./index.d.ts"
+}
