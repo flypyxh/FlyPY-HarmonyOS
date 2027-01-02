@@ -1,0 +1,195 @@
+# 小鹤音形鸿蒙版设置清单：驱动清风设置骨架生成页面（格式沿用 flypyxh/WindInputHarmony，MPL-2.0）。
+#
+# [[page]]   一级页面（首页的一行）
+#   id       页面标识；about 另有代码画的专属区块
+#   title    标题
+#   segment  首页分段：shared（小鹤功能）/ tail（其他）
+#   icon     首页图标名
+#   subpages true = 页内每个 section 是一个二级入口；false（缺省）= 直接分组列出
+#
+# [[item]]   设置项
+#   page / section / key / source / type / title / summary / default / options
+#   source = engine : 需输入法扩展在下次弹键盘时同步到核心的开关（见 WindCoreBridge.syncSettingsOnResume）
+#   source = android: 纯 UI 与个性化偏好（皮肤、日夜、音效、振动、动画、浮动候选窗、剪贴板）
+#   key 必须是 FlypyPrefs.SWITCH_KEYS 里的键，default 与 DEFAULT_SWITCHES 一致，否则不显示或点了不生效。
+#   engine 类项改动后，下次弹出小鹤键盘时生效。
+
+# ── 输入 ───────────────────────────────────────────────────────
+
+[[page]]
+id = "input"
+title = "输入"
+segment = "shared"
+icon = "Tune"
+subpages = false
+
+[[item]]
+page = "input"
+section = "输入行为"
+key = "flypy_s2t_on"
+source = "engine"
+type = "toggle"
+title = "简入繁出"
+summary = "输入简体自动转繁体，下次弹出键盘生效"
+default = false
+
+[[item]]
+page = "input"
+section = "输入行为"
+key = "flypy_full_width"
+source = "engine"
+type = "toggle"
+title = "全角字符"
+summary = "字母与数字按全角输出，下次弹出键盘生效"
+default = false
+
+[[item]]
+page = "input"
+section = "输入行为"
+key = "flypy_chinese_punct"
+source = "engine"
+type = "toggle"
+title = "中文标点"
+summary = "按中文习惯输出标点，下次弹出键盘生效"
+default = true
+
+[[item]]
+page = "input"
+section = "输入行为"
+key = "flypy_split_on"
+source = "engine"
+type = "toggle"
+title = "分输入"
+summary = "按编码分段输入，下次弹出键盘生效"
+default = false
+
+[[item]]
+page = "input"
+section = "输入行为"
+key = "flypy_dual_lookup_on"
+source = "engine"
+type = "toggle"
+title = "暗库双查"
+summary = "同时检索隐藏词条，下次弹出键盘生效"
+default = true
+
+[[item]]
+page = "input"
+section = "输入行为"
+key = "flypy_func_level"
+source = "engine"
+type = "select"
+title = "词库预设"
+summary = "按熟练度选择编码层，下次弹出键盘生效"
+default = "beginner"
+options = [
+  { value = "beginner", label = "入门" },
+  { value = "normal", label = "中级" },
+  { value = "expert", label = "高级" },
+]
+
+# ── 主题与外观 ─────────────────────────────────────────────────
+
+[[page]]
+id = "appearance"
+title = "主题与外观"
+segment = "shared"
+icon = "Theme"
+subpages = false
+
+[[item]]
+page = "appearance"
+section = "外观"
+key = "flypy_skin_id"
+source = "android"
+type = "select"
+title = "配色皮肤"
+summary = "候选窗与功能键盘配色"
+default = "danran"
+options = [
+  { value = "danran", label = "淡然" },
+  { value = "xh", label = "小鹤" },
+]
+
+[[item]]
+page = "appearance"
+section = "外观"
+key = "flypy_theme_mode"
+source = "android"
+type = "select"
+title = "日夜模式"
+summary = "跟随系统或固定日间 / 夜间"
+default = "auto"
+options = [
+  { value = "auto", label = "跟随系统" },
+  { value = "day", label = "日间" },
+  { value = "night", label = "夜间" },
+]
+
+[[item]]
+page = "appearance"
+section = "外观"
+key = "flypy_floating"
+source = "android"
+type = "toggle"
+title = "浮动候选窗"
+summary = "候选栏悬浮显示，便于单手与大屏使用"
+default = false
+
+[[item]]
+page = "appearance"
+section = "外观"
+key = "flypy_sound_on"
+source = "android"
+type = "toggle"
+title = "按键音效"
+summary = "按键时播放轻微反馈音"
+default = false
+
+[[item]]
+page = "appearance"
+section = "外观"
+key = "flypy_vibrate_on"
+source = "android"
+type = "toggle"
+title = "按键振动"
+summary = "按键时触发短振动"
+default = false
+
+[[item]]
+page = "appearance"
+section = "外观"
+key = "flypy_pop_on"
+source = "android"
+type = "toggle"
+title = "按键动画"
+summary = "按键弹起动画"
+default = false
+
+# ── 剪贴板与隐私 ───────────────────────────────────────────────
+
+[[page]]
+id = "clipboard"
+title = "剪贴板与隐私"
+segment = "tail"
+icon = "Paste"
+subpages = false
+
+[[item]]
+page = "clipboard"
+section = "剪贴板"
+key = "flypy_clip_auto_on"
+source = "android"
+type = "toggle"
+title = "自动收录系统剪贴板"
+summary = "最多保留 20 条纯文本，仅存本机"
+default = true
+
+# ── 关于 ───────────────────────────────────────────────────────
+
+[[page]]
+id = "about"
+title = "关于"
+segment = "tail"
+icon = "Settings"
+subpages = false

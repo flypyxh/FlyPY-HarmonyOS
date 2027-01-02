@@ -2,7 +2,6 @@
 // 路由常量）。Activity、Compose 页面、系统输入法查询都留给 UI 层。
 
 import { SettingItem } from './SettingsManifest';
-import { InstalledSchemaInfo } from './SchemaDetailSection';
 
 // ── 首页「开始使用」 ────────────────────────────────────────────
 
@@ -96,18 +95,6 @@ export function schemeIdOf(sub: string | null): string | null {
     return sub.substring(SCHEME_SUB_PREFIX.length);
   }
   return null;
-}
-
-/** 列表行副标题：当前在用的写「正在使用」，锁定的写原因 */
-export function schemaRowSummary(s: InstalledSchemaInfo, activeId: string | null): string | null {
-  const parts: string[] = [];
-  if (s.id === activeId) {
-    parts.push('正在使用');
-  }
-  if (s.locked) {
-    parts.push('中英键切换要用，不能关');
-  }
-  return parts.length === 0 ? null : parts.join(' · ');
 }
 
 /** 首页「方案」行的摘要 */
