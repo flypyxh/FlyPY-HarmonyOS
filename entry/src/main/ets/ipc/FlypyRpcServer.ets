@@ -49,7 +49,7 @@ class FlypyRpcHost implements RpcHost {
   async waitCoreReady(ms: number): Promise<HarmonyCore> {
     const deadline = Date.now() + ms;
     while (Date.now() < deadline) {
-      const core = this.getCore();
+      const core: HarmonyCore | undefined = this.getCore();
       if (core !== undefined) {
         return core;
       }

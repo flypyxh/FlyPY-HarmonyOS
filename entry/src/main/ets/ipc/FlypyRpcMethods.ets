@@ -118,7 +118,7 @@ export async function dispatch(host: RpcHost, method: string, argsJson: string):
   }
   const name = method.slice(CORE_PREFIX.length);
   const args = argsArray(argsJson);
-  const core = await host.waitCoreReady(READY_WAIT_MS);
+  const core: HarmonyCore = await host.waitCoreReady(READY_WAIT_MS);
   if (core === undefined) {
     throw new RpcError(ERR_NOT_READY, '输入法正在准备词库，请稍后再试');
   }
