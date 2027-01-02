@@ -294,6 +294,19 @@ napi_value ConfigSnapshot(napi_env env, napi_callback_info info) {
     return ReturnString(env, TakeCString(wind_harmony_config_snapshot(holder->core)));
 }
 
+napi_value TomlToJson(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {};
+    if (napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) != napi_ok || argc < 1) {
+        return ReturnString(env, "{\"error\":\"tomlToJson(text)\"}");
+    }
+    std::string text;
+    if (!ReadString(env, argv, 0, text)) {
+        return ReturnString(env, "{\"error\":\"invalid tomlToJson arguments\"}");
+    }
+    return ReturnString(env, TakeCString(wind_harmony_toml_to_json(text.c_str())));
+}
+
 napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
         {"version", nullptr, Version, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -307,6 +320,7 @@ napi_value Init(napi_env env, napi_value exports) {
         {"selectCandidate", nullptr, SelectCandidate, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runCommand", nullptr, RunCommand, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"configSnapshot", nullptr, ConfigSnapshot, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"tomlToJson", nullptr, TomlToJson, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
     return exports;

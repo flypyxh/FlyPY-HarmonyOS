@@ -24,6 +24,8 @@ char *wind_harmony_candidates(void *handle, uint32_t offset, uint32_t limit);
 char *wind_harmony_select_candidate(void *handle, uint32_t index);
 char *wind_harmony_run_command(void *handle, const char *command);
 char *wind_harmony_config_snapshot(void *handle);
+/** 设置清单解析用：TOML 文本 → JSON 文本，失败返回 {"error": ...} */
+char *wind_harmony_toml_to_json(const char *toml_text);
 
 #ifdef __cplusplus
 }

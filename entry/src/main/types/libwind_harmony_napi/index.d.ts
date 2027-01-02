@@ -67,5 +67,7 @@ declare const nativeBridge: {
   selectCandidate(core: HarmonyCore, index: number): string;
   runCommand(core: HarmonyCore, command: string): string;
   configSnapshot(core: HarmonyCore): string;
+  /** 设置清单解析用：TOML 文本 → JSON 文本 */
+  tomlToJson(text: string): string;
 };
 export default nativeBridge;

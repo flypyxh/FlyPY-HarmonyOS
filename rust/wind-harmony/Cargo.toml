@@ -13,3 +13,5 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 wind-mobile = { path = "../../../WindInput/wind_input/crates/wind-mobile", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# tomlToJson（toml_text.rs）：供设置页读取 rawfile 中的清单，与清风鸿蒙版同一版本。
+toml = "0.8"

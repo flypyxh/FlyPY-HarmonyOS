@@ -21,6 +21,8 @@ use wind_mobile::{
     TextSegment as CoreTextSegment,
 };
 
+mod toml_text;
+
 // ---------------------------------------------------------------------------
 // 投影类型（字段语义与 WindInputAndroid/rust/wind-android 一致）
 // ---------------------------------------------------------------------------
@@ -584,6 +586,24 @@ pub unsafe extern "C" fn wind_harmony_config_snapshot(handle: *mut c_void) -> *m
     result.unwrap_or_else(|_| error_json("config_snapshot panicked".to_string()))
 }
 
+/// 设置清单解析用：TOML 文本 → JSON 文本（移植自 WindInputHarmony，MPL-2.0）。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wind_harmony_toml_to_json(text: *const c_char) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(input) = cstr_to_string(text) else {
+            return error_json("null toml text".to_string());
+        };
+        match toml_text::toml_to_json(&input) {
+            Ok(json) => match CString::new(json) {
+                Ok(s) => s.into_raw(),
+                Err(e) => error_json(format!("CString 含 NUL: {e}")),
+            },
+            Err(e) => error_json(e),
+        }
+    }));
+    result.unwrap_or_else(|_| error_json("toml_to_json panicked".to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -615,6 +635,15 @@ mod tests {
             Some(MobileCommand::SetShuangpinLayout(ref s)) if s == "flypy"
         ));
         assert!(parse_command("NoSuchCommand").is_none());
+    }
+
+    #[test]
+    fn toml_to_json_manifest_shape() {
+        let json = toml_text::toml_to_json("[[page]]\nid = \"input\"\ntitle = \"输入\"\n").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["page"][0]["id"], "input");
+        assert_eq!(v["page"][0]["title"], "输入");
+        assert!(toml_text::toml_to_json("[[page]\nid=").is_err());
     }
 
     #[test]
