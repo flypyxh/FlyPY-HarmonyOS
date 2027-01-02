@@ -19,6 +19,7 @@ const ALLOWED_PREFIXES: string[] = [
   'SchemaSet:engine.codetable.split_input=',
   'ConfigSet:input.dual_lookup.enable=',
   'SchemaDictSet:',
+  'Dict:',
 ];
 
 /** 允许设置页下发的核心命令（避免 Setting App 触发重载崩溃或改动输入状态） */
@@ -133,7 +134,7 @@ export async function dispatch(host: RpcHost, method: string, argsJson: string):
     if (!isCommandAllowed(cmd)) {
       throw new RpcError(ERR_BAD_ARGS, '命令不在白名单：' + cmd);
     }
-    return JSON.stringify(nativeBridge.runCommand(core, cmd));
+    return nativeBridge.runCommand(core, cmd);
   }
   throw new RpcError(ERR_NO_METHOD, '未知核心方法：' + name);
 }

@@ -545,6 +545,11 @@ pub unsafe extern "C" fn wind_harmony_run_command(
             }
             return to_c_json(serde_json::json!({ "ok": true }));
         }
+        // 词库设置页命令（Dict:<op> <json>）：复用 MobileCore 与桌面 dict.* 同一份实现，
+        // 不改 wind-mobile；返回 JSON 文本，经已有 core.runCommand IPC 白名单送到设置页。
+        if let Some(spec) = cmd.strip_prefix("Dict:") {
+            return dispatch_dict_command(core, spec);
+        }
         if cmd == "ConfigReloadAsync" {
             let core = Arc::clone(core);
             let spawned = std::thread::Builder::new()
@@ -569,6 +574,138 @@ pub unsafe extern "C" fn wind_harmony_run_command(
         }
     }));
     result.unwrap_or_else(|_| error_json("run_command panicked".to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// 词库设置页命令（Dict:<op> <json>）
+// ---------------------------------------------------------------------------
+
+const DICT_SCHEMA: &str = "flypy";
+/// 导入文本上限：IPC 单帧 60 KB 可分片，但过大文本易超时；1 MB 足够个人词库备份。
+const DICT_IMPORT_MAX_BYTES: usize = 1024 * 1024;
+
+fn dict_str<'a>(v: &'a serde_json::Value, key: &str, required: bool) -> Result<&'a str, String> {
+    match v.get(key) {
+        None | Some(serde_json::Value::Null) if !required => Ok(""),
+        Some(s) => s.as_str().ok_or_else(|| format!("Dict 参数 {key} 应为字符串")),
+        _ => Err(format!("Dict 缺少字符串参数 {key}")),
+    }
+}
+
+fn dict_u32(v: &serde_json::Value, key: &str, default: u32) -> Result<u32, String> {
+    match v.get(key) {
+        None | Some(serde_json::Value::Null) => Ok(default),
+        Some(x) => x
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| format!("Dict 参数 {key} 应为非负整数")),
+    }
+}
+
+fn dict_bool(v: &serde_json::Value, key: &str, default: bool) -> bool {
+    v.get(key).and_then(|x| x.as_bool()).unwrap_or(default)
+}
+
+fn raw_c_json(text: String) -> *mut c_char {
+    match CString::new(text) {
+        Ok(s) => s.into_raw(),
+        Err(e) => error_json(format!("CString 含 NUL: {e}")),
+    }
+}
+
+fn dispatch_dict_command(core: &Arc<MobileCore>, spec: &str) -> *mut c_char {
+    let (op, rest) = match spec.split_once(' ') {
+        Some((op, rest)) => (op, rest.trim_start()),
+        None => (spec, ""),
+    };
+    let args_json = if rest.is_empty() { "{}" } else { rest };
+    let args: serde_json::Value = match serde_json::from_str(args_json) {
+        Ok(v) if v.is_object() => v,
+        _ => return error_json("Dict 参数不是合法 JSON 对象".to_string()),
+    };
+    let out: Result<serde_json::Value, String> = match op {
+        "list" => {
+            let query = dict_str(&args, "query", false);
+            let offset = dict_u32(&args, "offset", 0);
+            let limit = dict_u32(&args, "limit", 50);
+            match (query, offset, limit) {
+                (Ok(query), Ok(offset), Ok(limit)) => {
+                    let page = core.user_words(DICT_SCHEMA, query, offset, limit.min(200));
+                    Ok(serde_json::json!({
+                        "total": page.total,
+                        "items": page.items.iter().map(|w| serde_json::json!({
+                            "code": w.code, "text": w.text, "weight": w.weight
+                        })).collect::<Vec<_>>()
+                    }))
+                }
+                (Err(e), _) | (_, Err(e), _) | (_, _, Err(e)) => Err(e),
+            }
+        }
+        "add" => match (dict_str(&args, "code", true), dict_str(&args, "text", true)) {
+            (Ok(code), Ok(text)) => core
+                .user_word_add(DICT_SCHEMA, code, text)
+                .map(|()| serde_json::json!({ "ok": true })),
+            (Err(e), _) | (_, Err(e)) => Err(e),
+        },
+        "remove" => match (dict_str(&args, "code", true), dict_str(&args, "text", true)) {
+            (Ok(code), Ok(text)) => core
+                .user_word_remove(DICT_SCHEMA, code, text)
+                .map(|()| serde_json::json!({ "ok": true })),
+            (Err(e), _) | (_, Err(e)) => Err(e),
+        },
+        "clear" => core
+            .user_words_clear(DICT_SCHEMA)
+            .map(|n| serde_json::json!({ "removed": n })),
+        "export" => core
+            .dict_export(DICT_SCHEMA)
+            .map(|content| serde_json::json!({ "content": content })),
+        "import" => match dict_str(&args, "content", true) {
+            Err(e) => Err(e),
+            Ok(content) if content.len() > DICT_IMPORT_MAX_BYTES => {
+                Err("词库文本超过 1 MB 上限，请拆分后导入".to_string())
+            }
+            Ok(content) => {
+                let replace = dict_bool(&args, "replace", false);
+                core.dict_import(DICT_SCHEMA, content, replace).map(|r| {
+                    serde_json::json!({
+                        "sections": r.sections.iter().map(|s| serde_json::json!({
+                            "key": s.key,
+                            "added": s.added,
+                            "updated": s.updated,
+                            "unchanged": s.unchanged,
+                            "imported": s.imported,
+                            "skipped": s.skipped,
+                            "rejected": s.rejected,
+                            "rejected_samples": s.rejected_samples,
+                            "boundary_filled": s.boundary_filled,
+                            "boundary_skipped": s.boundary_skipped,
+                        })).collect::<Vec<_>>()
+                    })
+                })
+            }
+        },
+        "stats" => match dict_u32(&args, "top_n", 20) {
+            Err(e) => Err(e),
+            Ok(top_n) => {
+                let refresh = dict_bool(&args, "refresh", false);
+                // dict_stats 的返回值本身已是核心 JSON 原文，直接透传不二次加引号。
+                return match core.dict_stats(DICT_SCHEMA, top_n, refresh) {
+                    Ok(json) => raw_c_json(json),
+                    Err(e) => error_json(e),
+                };
+            }
+        },
+        "schemaDicts" => Ok(serde_json::json!({
+            "items": core.schema_dicts(DICT_SCHEMA).iter().map(|d| serde_json::json!({
+                "id": d.id, "label": d.label, "description": d.description, "enabled": d.enabled
+            })).collect::<Vec<_>>()
+        })),
+        _ => Err(format!("unknown dict command: Dict:{op}")),
+    };
+    match out {
+        Ok(v) => to_c_json(v),
+        Err(e) => error_json(e),
+    }
 }
 
 /// 四层合并后的配置快照（TOML 文本）。

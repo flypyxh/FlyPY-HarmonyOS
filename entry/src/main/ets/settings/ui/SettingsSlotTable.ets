@@ -4,6 +4,7 @@
 import { FlypyAboutSection } from './FlypyAboutSection';
 import { FlypyAdvancedSection } from './FlypyAdvancedSection';
 import { FlypyClipboardSection } from './FlypyClipboardSection';
+import { FlypyDictSection } from './FlypyDictSection';
 import { FlypySkinSection } from './FlypySkinSection';
 import { SlotArgs, SlotKey, registerSlot } from './SettingsNav';
 
@@ -27,6 +28,11 @@ function flypyAboutBlock(a: SlotArgs) {
   FlypyAboutSection()
 }
 
+@Builder
+function flypyDictBlock(a: SlotArgs) {
+  FlypyDictSection()
+}
+
 let registered = false;
 
 /** 设置页启动时登记一次（Index.aboutToAppear） */
@@ -40,4 +46,5 @@ export function registerBuiltinSlots(): void {
   registerSlot(SlotKey.pageBottom('clipboard'), wrapBuilder(flypyClipboardBlock));
   registerSlot(SlotKey.pageTop('advanced'), wrapBuilder(flypyAdvancedBlock));
   registerSlot(SlotKey.pageTop('about'), wrapBuilder(flypyAboutBlock));
+  registerSlot(SlotKey.wholePage('dict'), wrapBuilder(flypyDictBlock));
 }
