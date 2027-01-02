@@ -1275,11 +1275,21 @@ export class WindCoreBridge {
           AppStorage.get<string>('flypy_theme_mode') !== theme) {
         AppStorage.setOrCreate<string>('flypy_theme_mode', theme);
       }
-      const uiKeys: string[] = ['flypy_sound_on', 'flypy_vibrate_on', 'flypy_pop_on', 'flypy_clip_auto_on'];
+      const uiKeys: string[] = [
+        'flypy_sound_on', 'flypy_vibrate_on', 'flypy_pop_on', 'flypy_clip_auto_on',
+        'flypy_swipe_hints', 'flypy_space_swipe_cursor'
+      ];
       for (let i = 0; i < uiKeys.length; i++) {
         const v = st[uiKeys[i]];
         if (typeof v === 'boolean') {
           AppStorage.setOrCreate<boolean>(uiKeys[i], v);
+        }
+      }
+      const layoutKeys: string[] = ['flypy_row_height', 'flypy_side_gap', 'flypy_long_press_delay'];
+      for (let i = 0; i < layoutKeys.length; i++) {
+        const v = st[layoutKeys[i]];
+        if (typeof v === 'string' && v.length > 0) {
+          AppStorage.setOrCreate<string>(layoutKeys[i], v);
         }
       }
       const floating = st['flypy_floating'];
@@ -1855,7 +1865,7 @@ export class WindCoreBridge {
         'flypy_s2t_on', 'flypy_full_width', 'flypy_chinese_punct',
         'flypy_split_on', 'flypy_dual_lookup_on', 'flypy_floating',
         'flypy_sound_on', 'flypy_vibrate_on', 'flypy_pop_on',
-        'flypy_clip_auto_on'
+        'flypy_clip_auto_on', 'flypy_swipe_hints', 'flypy_space_swipe_cursor'
       ];
       for (let i = 0; i < boolKeys.length; i++) {
         const v = st[boolKeys[i]];
@@ -1877,6 +1887,13 @@ export class WindCoreBridge {
         const skin: string = st['flypy_skin_id'] as string;
         if (skin === 'danran' || skin === 'xh') {
           AppStorage.setOrCreate<string>('flypy_skin_id', skin);
+        }
+      }
+      const numKeys: string[] = ['flypy_row_height', 'flypy_side_gap', 'flypy_long_press_delay'];
+      for (let i = 0; i < numKeys.length; i++) {
+        const v = st[numKeys[i]];
+        if (typeof v === 'string' && v.length > 0) {
+          AppStorage.setOrCreate<string>(numKeys[i], v);
         }
       }
       WindCoreBridge.applyKeyboardHeight(AppStorage.get<boolean>('flypy_floating') === true);

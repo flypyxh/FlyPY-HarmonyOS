@@ -118,6 +118,12 @@ struct KeyboardPanel {
   @StorageProp('flypy_sound_on') soundOn: boolean = false;
   @StorageProp('flypy_vibrate_on') vibrateOn: boolean = false;
   @StorageProp('flypy_pop_on') popOn: boolean = false;
+  /** 键盘布局与按键手势偏好（设置页 → preferences → IPC / 弹键盘同步 → AppStorage） */
+  @StorageProp('flypy_row_height') rowHeightStr: string = '54';
+  @StorageProp('flypy_side_gap') sideGapStr: string = '0';
+  @StorageProp('flypy_swipe_hints') swipeHints: boolean = true;
+  @StorageProp('flypy_long_press_delay') longPressStr: string = '320';
+  @StorageProp('flypy_space_swipe_cursor') spaceSwipeCursor: boolean = true;
   /** 功能页状态：简繁/全半/中英标点由核心 status 事件同步，其余由功能页操作同步 */
   @StorageProp('flypy_s2t_on') s2tOn: boolean = false;
   @StorageProp('flypy_full_width') fullWidth: boolean = false;
@@ -155,6 +161,24 @@ struct KeyboardPanel {
   private repeatTimer: number = -1;
   private soundPool?: media.SoundPool;
   private soundIds: Record<string, number> = {};
+
+  /** 按键行高（vp）：偏好表给 48 / 54 / 60 / 66，非法值退回 54 */
+  private rowHeight(): number {
+    const v = Number(this.rowHeightStr);
+    return (v >= 40 && v <= 80 && !isNaN(v)) ? v : this.layout.rowHeight;
+  }
+
+  /** 键盘左右留边（vp）：0 / 6 / 12 */
+  private sideGap(): number {
+    const v = Number(this.sideGapStr);
+    return (v >= 0 && v <= 24 && !isNaN(v)) ? v : 0;
+  }
+
+  /** 长按触发时长（ms）：320 / 500 */
+  private longPressDuration(): number {
+    const v = Number(this.longPressStr);
+    return (v >= 200 && v <= 1000 && !isNaN(v)) ? v : 320;
+  }
 
   /** 配色皮肤（danran / xh）与日夜模式独立组合，淡然为默认 */
   private applyPalette(): void {
@@ -1263,9 +1287,9 @@ struct KeyboardPanel {
     } else if (dir === 'down') {
       action = key.actions.swipeDown;
     } else if (dir === 'left') {
-      action = key.actions.swipeLeft;
+      action = (key.id === 'space' && !this.spaceSwipeCursor) ? undefined : key.actions.swipeLeft;
     } else if (dir === 'right') {
-      action = key.actions.swipeRight;
+      action = (key.id === 'space' && !this.spaceSwipeCursor) ? undefined : key.actions.swipeRight;
     }
     if (action !== undefined) {
       this.markNonTapGesture();
@@ -1518,6 +1542,9 @@ struct KeyboardPanel {
   }
 
   private faceTextOf($$: PressedState, isHint: boolean): string {
+    if (isHint && !this.swipeHints) {
+      return '';
+    }
     return isHint
       ? this.hintOf(this.effectiveKey($$.key, $$.layer, this.punctSwap), this.chineseMode, $$.layer)
       : this.keyFaceLabelOf($$.key, this.chineseMode, this.shiftLocked || this.shiftOnce, this.punctSwap);
@@ -1977,7 +2004,7 @@ struct KeyboardPanel {
     .backgroundColor(Color.Transparent)
     .stateEffect(false)
     .layoutWeight($$.key.weight)
-    .height(this.layout.rowHeight)
+    .height(this.rowHeight())
     .onTouch((event: TouchEvent): void => {
       const id = this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap).id;
       if (event.type === TouchType.Down) {
@@ -1988,7 +2015,7 @@ struct KeyboardPanel {
     })
     .gesture(
       GestureGroup(GestureMode.Exclusive,
-        LongPressGesture({ duration: 320, repeat: false })
+        LongPressGesture({ duration: this.longPressDuration(), repeat: false })
           .onAction((): void => {
             this.onLongPress(this.effectiveKey(this.liveKey($$.key, $$.layer), $$.layer, this.punctSwap));
           })
@@ -2435,7 +2462,7 @@ struct KeyboardPanel {
             }
           }
           .width('100%')
-          .height(this.layout.rowHeight)
+          .height(this.rowHeight())
         }, (row: RowDef, rowIdx: number) => 'r_' + $$.layer + '_' + rowIdx.toString())
     }
     .width('100%')
@@ -2658,5 +2685,6 @@ struct KeyboardPanel {
       .width('100%')
     }
     .width('100%')
+    .padding({ left: this.sideGap(), right: this.sideGap() })
   }
 }

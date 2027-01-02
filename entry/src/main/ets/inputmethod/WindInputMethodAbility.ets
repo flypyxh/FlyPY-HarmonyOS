@@ -39,6 +39,21 @@ export default class WindInputMethodAbility extends InputMethodExtensionAbility 
     AppStorage.setOrCreate<boolean>('flypy_sound_on', false);
     AppStorage.setOrCreate<boolean>('flypy_vibrate_on', false);
     AppStorage.setOrCreate<boolean>('flypy_pop_on', false);
+    if (AppStorage.get<string>('flypy_row_height') === undefined) {
+      AppStorage.setOrCreate<string>('flypy_row_height', '54');
+    }
+    if (AppStorage.get<string>('flypy_side_gap') === undefined) {
+      AppStorage.setOrCreate<string>('flypy_side_gap', '0');
+    }
+    if (AppStorage.get<boolean>('flypy_swipe_hints') === undefined) {
+      AppStorage.setOrCreate<boolean>('flypy_swipe_hints', true);
+    }
+    if (AppStorage.get<string>('flypy_long_press_delay') === undefined) {
+      AppStorage.setOrCreate<string>('flypy_long_press_delay', '320');
+    }
+    if (AppStorage.get<boolean>('flypy_space_swipe_cursor') === undefined) {
+      AppStorage.setOrCreate<boolean>('flypy_space_swipe_cursor', true);
+    }
     AppStorage.setOrCreate<boolean>('flypy_s2t_on', false);
     AppStorage.setOrCreate<boolean>('flypy_full_width', false);
     AppStorage.setOrCreate<boolean>('flypy_chinese_punct', true);
