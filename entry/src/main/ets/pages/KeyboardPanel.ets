@@ -941,6 +941,7 @@ struct KeyboardPanel {
         break;
       case 'preeditMode':
         AppStorage.setOrCreate<boolean>('flypy_embed_preedit', !this.embed);
+        WindCoreBridge.getInstance().saveFunctionState('flypy_embed_preedit', !this.embed);
         break;
       case 'expand':
         if (this.candidates.length > 2) {

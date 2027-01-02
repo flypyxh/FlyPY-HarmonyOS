@@ -19,7 +19,7 @@ export const SWITCH_KEYS: string[] = [
   'flypy_clip_auto_on',
   // 键盘布局与按键手势偏好（第一步扩充）
   'flypy_row_height', 'flypy_side_gap', 'flypy_swipe_hints',
-  'flypy_long_press_delay', 'flypy_space_swipe_cursor'
+  'flypy_long_press_delay', 'flypy_space_swipe_cursor', 'flypy_embed_preedit'
 ];
 
 export const DEFAULT_SWITCHES: Record<string, boolean | string> = {
@@ -40,7 +40,8 @@ export const DEFAULT_SWITCHES: Record<string, boolean | string> = {
   'flypy_side_gap': '0',
   'flypy_swipe_hints': true,
   'flypy_long_press_delay': '320',
-  'flypy_space_swipe_cursor': true
+  'flypy_space_swipe_cursor': true,
+  'flypy_embed_preedit': false
 };
 
 /** 清单里的小鹤键是否受支持：挡掉未在 WindCoreBridge 登记的死开关 */

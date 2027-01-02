@@ -972,7 +972,9 @@ export class WindCoreBridge {
       if (act.startsWith('OpenUrl:')) {
         this.openUrl(act.slice('OpenUrl:'.length));
       } else if (act.startsWith('EmbedPreedit:')) {
-        AppStorage.setOrCreate<boolean>('flypy_embed_preedit', act === 'EmbedPreedit:true');
+        const embed = act === 'EmbedPreedit:true';
+        AppStorage.setOrCreate<boolean>('flypy_embed_preedit', embed);
+        this.saveFunctionState('flypy_embed_preedit', embed);
         this.clearPreview();
       } else if (act.startsWith('FloatingCandidate:')) {
         this.setFloatingMode(act === 'FloatingCandidate:true');
@@ -1865,7 +1867,7 @@ export class WindCoreBridge {
         'flypy_s2t_on', 'flypy_full_width', 'flypy_chinese_punct',
         'flypy_split_on', 'flypy_dual_lookup_on', 'flypy_floating',
         'flypy_sound_on', 'flypy_vibrate_on', 'flypy_pop_on',
-        'flypy_clip_auto_on', 'flypy_swipe_hints', 'flypy_space_swipe_cursor'
+        'flypy_clip_auto_on', 'flypy_swipe_hints', 'flypy_space_swipe_cursor', 'flypy_embed_preedit'
       ];
       for (let i = 0; i < boolKeys.length; i++) {
         const v = st[boolKeys[i]];

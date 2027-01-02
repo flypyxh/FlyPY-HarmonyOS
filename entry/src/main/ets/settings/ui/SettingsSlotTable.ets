@@ -2,6 +2,7 @@
 // 清风原表登记了二十多个核心专属分区（方案 / 词库 / 同步 / 统计 / 键位 / 皮肤…），
 // 路线 A 只保留小鹤三个适配区块；路由与标题栏由清风骨架负责，无需改动。
 import { FlypyAboutSection } from './FlypyAboutSection';
+import { FlypyAdvancedSection } from './FlypyAdvancedSection';
 import { FlypyClipboardSection } from './FlypyClipboardSection';
 import { FlypySkinSection } from './FlypySkinSection';
 import { SlotArgs, SlotKey, registerSlot } from './SettingsNav';
@@ -14,6 +15,11 @@ function flypySkinBlock(a: SlotArgs) {
 @Builder
 function flypyClipboardBlock(a: SlotArgs) {
   FlypyClipboardSection()
+}
+
+@Builder
+function flypyAdvancedBlock(a: SlotArgs) {
+  FlypyAdvancedSection()
 }
 
 @Builder
@@ -32,5 +38,6 @@ export function registerBuiltinSlots(): void {
 
   registerSlot(SlotKey.pageBottom('appearance'), wrapBuilder(flypySkinBlock));
   registerSlot(SlotKey.pageBottom('clipboard'), wrapBuilder(flypyClipboardBlock));
+  registerSlot(SlotKey.pageTop('advanced'), wrapBuilder(flypyAdvancedBlock));
   registerSlot(SlotKey.pageTop('about'), wrapBuilder(flypyAboutBlock));
 }

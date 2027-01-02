@@ -1,18 +1,17 @@
 # 小鹤音形鸿蒙版设置清单：驱动清风设置骨架生成页面（格式沿用 flypyxh/WindInputHarmony，MPL-2.0）。
 #
 # [[page]]   一级页面（首页的一行）
-#   id       页面标识；about 另有代码画的专属区块
+#   id       页面标识；start 另有代码画的试打区，about / advanced 另有代码画区块
 #   title    标题
 #   segment  首页分段：shared（小鹤功能）/ tail（其他）
-#   icon     首页图标名
+#   icon     首页图标名（见 SettingsSymbols.ets）
 #   subpages true = 页内每个 section 是一个二级入口；false（缺省）= 直接分组列出
 #
 # [[item]]   设置项
 #   page / section / key / source / type / title / summary / default / options
-#   source = engine : 需输入法扩展在下次弹键盘时同步到核心的开关（见 WindCoreBridge.syncSettingsOnResume）
-#   source = android: 纯 UI 与个性化偏好（皮肤、日夜、音效、振动、动画、浮动候选窗、剪贴板）
+#   source = engine : 需输入法扩展同步到核心的开关（IPC 在线时即时同步，否则下次弹键盘由 syncSettingsOnResume 兜底）
+#   source = android: 纯 UI 与个性化偏好（皮肤、日夜、布局、音效、振动、动画、浮动候选窗、剪贴板）
 #   key 必须是 FlypyPrefs.SWITCH_KEYS 里的键，default 与 DEFAULT_SWITCHES 一致，否则不显示或点了不生效。
-#   engine 类项改动后，下次弹出小鹤键盘时生效。
 
 # ── 输入 ───────────────────────────────────────────────────────
 
@@ -30,7 +29,7 @@ key = "flypy_s2t_on"
 source = "engine"
 type = "toggle"
 title = "简入繁出"
-summary = "输入简体自动转繁体，下次弹出键盘生效"
+summary = "输入简体自动转繁体，即时或下次弹出键盘生效"
 default = false
 
 [[item]]
@@ -40,7 +39,7 @@ key = "flypy_full_width"
 source = "engine"
 type = "toggle"
 title = "全角字符"
-summary = "字母与数字按全角输出，下次弹出键盘生效"
+summary = "字母与数字按全角输出，即时或下次弹出键盘生效"
 default = false
 
 [[item]]
@@ -50,7 +49,7 @@ key = "flypy_chinese_punct"
 source = "engine"
 type = "toggle"
 title = "中文标点"
-summary = "按中文习惯输出标点，下次弹出键盘生效"
+summary = "按中文习惯输出标点，即时或下次弹出键盘生效"
 default = true
 
 [[item]]
@@ -60,7 +59,7 @@ key = "flypy_split_on"
 source = "engine"
 type = "toggle"
 title = "分输入"
-summary = "按编码分段输入，下次弹出键盘生效"
+summary = "按编码分段输入，即时或下次弹出键盘生效"
 default = false
 
 [[item]]
@@ -70,7 +69,7 @@ key = "flypy_dual_lookup_on"
 source = "engine"
 type = "toggle"
 title = "暗库双查"
-summary = "同时检索隐藏词条，下次弹出键盘生效"
+summary = "同时检索隐藏词条，即时或下次弹出键盘生效"
 default = true
 
 [[item]]
@@ -80,7 +79,7 @@ key = "flypy_func_level"
 source = "engine"
 type = "select"
 title = "词库预设"
-summary = "按熟练度选择编码层，下次弹出键盘生效"
+summary = "按熟练度选择编码层，即时或下次弹出键盘生效"
 default = "beginner"
 options = [
   { value = "beginner", label = "入门" },
@@ -136,9 +135,78 @@ title = "浮动候选窗"
 summary = "候选栏悬浮显示，便于单手与大屏使用"
 default = false
 
+# ── 键盘布局 ───────────────────────────────────────────────────
+
+[[page]]
+id = "keyboard"
+title = "键盘布局"
+segment = "shared"
+icon = "GridView"
+subpages = false
+
 [[item]]
-page = "appearance"
-section = "外观"
+page = "keyboard"
+section = "键盘尺寸"
+key = "flypy_row_height"
+source = "android"
+type = "select"
+title = "按键行高"
+summary = "调整每排按键高度，过高会占用更多屏幕"
+default = "54"
+options = [
+  { value = "48", label = "紧凑 48" },
+  { value = "54", label = "标准 54" },
+  { value = "60", label = "宽松 60" },
+  { value = "66", label = "大键 66" },
+]
+
+[[item]]
+page = "keyboard"
+section = "键盘尺寸"
+key = "flypy_side_gap"
+source = "android"
+type = "select"
+title = "左右留边"
+summary = "键盘两侧留白，便于大屏单手握持"
+default = "0"
+options = [
+  { value = "0", label = "无留边" },
+  { value = "6", label = "窄 6" },
+  { value = "12", label = "宽 12" },
+]
+
+[[item]]
+page = "keyboard"
+section = "键面显示"
+key = "flypy_swipe_hints"
+source = "android"
+type = "toggle"
+title = "上滑符号提示"
+summary = "在字母键右上角显示上滑符号"
+default = true
+
+[[item]]
+page = "keyboard"
+section = "键面显示"
+key = "flypy_embed_preedit"
+source = "android"
+type = "toggle"
+title = "嵌入编码"
+summary = "在编辑框内预上屏当前输入编码"
+default = false
+
+# ── 按键与手势 ─────────────────────────────────────────────────
+
+[[page]]
+id = "gesture"
+title = "按键与手势"
+segment = "shared"
+icon = "Tasks"
+subpages = false
+
+[[item]]
+page = "gesture"
+section = "按键反馈"
 key = "flypy_sound_on"
 source = "android"
 type = "toggle"
@@ -147,8 +215,8 @@ summary = "按键时播放轻微反馈音"
 default = false
 
 [[item]]
-page = "appearance"
-section = "外观"
+page = "gesture"
+section = "按键反馈"
 key = "flypy_vibrate_on"
 source = "android"
 type = "toggle"
@@ -157,14 +225,38 @@ summary = "按键时触发短振动"
 default = false
 
 [[item]]
-page = "appearance"
-section = "外观"
+page = "gesture"
+section = "按键反馈"
 key = "flypy_pop_on"
 source = "android"
 type = "toggle"
 title = "按键动画"
 summary = "按键弹起动画"
 default = false
+
+[[item]]
+page = "gesture"
+section = "手势"
+key = "flypy_long_press_delay"
+source = "android"
+type = "select"
+title = "长按速度"
+summary = "长按触发功能键的等待时长"
+default = "320"
+options = [
+  { value = "320", label = "标准 320ms" },
+  { value = "500", label = "慢速 500ms" },
+]
+
+[[item]]
+page = "gesture"
+section = "手势"
+key = "flypy_space_swipe_cursor"
+source = "android"
+type = "toggle"
+title = "空格左右滑移光标"
+summary = "在空格键上左右滑动移动编辑光标"
+default = true
 
 # ── 剪贴板与隐私 ───────────────────────────────────────────────
 
@@ -185,11 +277,20 @@ title = "自动收录系统剪贴板"
 summary = "最多保留 20 条纯文本，仅存本机"
 default = true
 
+# ── 高级 ───────────────────────────────────────────────────────
+
+[[page]]
+id = "advanced"
+title = "高级"
+segment = "tail"
+icon = "Settings"
+subpages = false
+
 # ── 关于 ───────────────────────────────────────────────────────
 
 [[page]]
 id = "about"
 title = "关于"
 segment = "tail"
-icon = "Settings"
+icon = "Info"
 subpages = false

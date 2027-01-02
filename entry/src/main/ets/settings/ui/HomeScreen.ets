@@ -10,7 +10,8 @@ import { SettingPage } from '../SettingsManifest';
 import { SEGMENT_TITLES, SegmentTitle, pageSummary } from '../SettingsScreens';
 import { ImeStatusNote } from './ManifestScreens';
 import { START_PAGE, START_TITLE, startHighlight, startSummary } from '../SettingsLayout';
-import { NoteCard, NavRow, SCard, SmallTitle } from './SettingsChrome';
+import { FlypyTrySection } from './FlypyTrySection';
+import { NavRow, SCard, SmallTitle } from './SettingsChrome';
 import { SettingsNav } from './SettingsNav';
 import { ImeLink, SettingsSession, SettingsState, slog } from './SettingsSession';
 import { SettingsSymbols, pageSymbol } from './SettingsSymbols';
@@ -96,7 +97,7 @@ export struct StartScreen {
       if (needImeNote(this.st)) {
         ImeStatusNote()
       }
-      NoteCard({ text: '在任意输入框唤起小鹤键盘即可试打；打字时按功能键盘「设置」键可随时回到本页。' })
+      FlypyTrySection()
     }
     .width('100%')
   }
@@ -143,7 +144,14 @@ export struct HomeScreen {
         if (needImeNote(this.st)) {
           ImeStatusNote()
         }
-        NoteCard({ text: '在任意输入框唤起小鹤键盘即可试打；打字时按功能键盘「设置」键可随时回到本页。' })
+        SCard() {
+          NavRow({
+            title: '试一试',
+            summary: '打开试打区，唤起小鹤键盘直接体验',
+            icon: SettingsSymbols.tryIt,
+            onTap: (): void => SettingsNav.openPage(START_PAGE, START_TITLE),
+          })
+        }
       }
       ForEach(SEGMENT_TITLES, (seg: SegmentTitle) => {
         if (this.pagesOf(seg).length > 0) {
