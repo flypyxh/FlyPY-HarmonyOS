@@ -151,7 +151,9 @@ export class SettingsValues implements ItemValues {
         return false;
       }
       const def = DEFAULT_SWITCHES[item.key];
-      return valueToString(cur) !== valueToString(def === undefined ? item.defaultValue : def);
+      const raw: Object | null = def === undefined ? item.defaultValue : def;
+      const dv: Object = raw === null ? '' : raw;
+      return valueToString(cur) !== valueToString(dv);
     });
   }
 

@@ -75,33 +75,53 @@ export struct FlypySkinSection {
     return key === 'flypy_skin_id' ? 'danran' : 'auto';
   }
 
+  /** ArkTS 的 build() 根节点前不能声明局部变量，统一走私有取值方法 */
+  private isXh(): boolean {
+    return this.choiceOf('flypy_skin_id') === 'xh';
+  }
+
+  private isDanran(): boolean {
+    return this.choiceOf('flypy_skin_id') === 'danran';
+  }
+
+  private isDay(): boolean {
+    return this.choiceOf('flypy_theme_mode') === 'day';
+  }
+
+  private isNight(): boolean {
+    return this.choiceOf('flypy_theme_mode') === 'night';
+  }
+
+  private currentLabel(): string {
+    const skinName: string = this.isXh() ? '小鹤' : '淡然';
+    const mode: string = this.choiceOf('flypy_theme_mode');
+    const themeName: string = mode === 'day' ? '日间' : (mode === 'night' ? '夜间' : '跟随系统');
+    return skinName + ' · ' + themeName;
+  }
+
   build() {
-    const skin: string = this.choiceOf('flypy_skin_id');
-    const theme: string = this.choiceOf('flypy_theme_mode');
-    const skinName: string = skin === 'xh' ? '小鹤' : '淡然';
-    const themeName: string = theme === 'day' ? '日间' : (theme === 'night' ? '夜间' : '跟随系统');
     Column({ space: 12 }) {
       SmallTitle({ text: '皮肤预览' })
       SCard() {
         Column({ space: 10 }) {
           // 读 st.version：清单开关改动后预览的「当前」标记跟着重算
           if (this.st.version >= 0) {
-            Text('当前：' + skinName + ' · ' + themeName)
+            Text('当前：' + this.currentLabel())
               .fontSize(13)
               .fontColor($r('app.color.s_summary'))
           }
           Row({ space: 10 }) {
             SkinSwatch({ label: '淡然 · 日', palette: DAY_PALETTE,
-              selected: skin === 'danran' && theme === 'day' })
+              selected: this.isDanran() && this.isDay() })
             SkinSwatch({ label: '淡然 · 夜', palette: NIGHT_PALETTE,
-              selected: skin === 'danran' && theme === 'night' })
+              selected: this.isDanran() && this.isNight() })
           }
           .width('100%')
           Row({ space: 10 }) {
             SkinSwatch({ label: '小鹤 · 日', palette: XH_DAY_PALETTE,
-              selected: skin === 'xh' && theme === 'day' })
+              selected: this.isXh() && this.isDay() })
             SkinSwatch({ label: '小鹤 · 夜', palette: XH_NIGHT_PALETTE,
-              selected: skin === 'xh' && theme === 'night' })
+              selected: this.isXh() && this.isNight() })
           }
           .width('100%')
         }
