@@ -38,7 +38,13 @@
         "startWindowIcon": "$media:app_icon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
-        "launchType": "singleton"
+        "launchType": "singleton",
+        "skills": [
+          {
+            "entities": ["entity.system.home"],
+            "actions": ["action.system.home"]
+          }
+        ]
       }
     ],
     "extensionAbilities": [
